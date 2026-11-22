@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PharmacyAttendance.Api/PharmacyAttendance.Api.csproj" />
+    <Project Path="src/PharmacyAttendance.Application/PharmacyAttendance.Application.csproj" />
+    <Project Path="src/PharmacyAttendance.Domain/PharmacyAttendance.Domain.csproj" />
+    <Project Path="src/PharmacyAttendance.Infrastructure/PharmacyAttendance.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PharmacyAttendance.Api.Tests/PharmacyAttendance.Api.Tests.csproj" />
+    <Project Path="tests/PharmacyAttendance.Domain.Tests/PharmacyAttendance.Domain.Tests.csproj" />
+  </Folder>
+</Solution>
