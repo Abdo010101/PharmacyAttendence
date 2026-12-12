@@ -28,13 +28,18 @@ public static class DependencyInjection
         services.AddScoped<IBranchService, BranchService>();
         services.AddScoped<IEmployeeService, EmployeeService>();
 
-        services.AddHangfire(config => config
-            .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
-            .UseSimpleAssemblyNameTypeSerializer()
-            .UseRecommendedSerializerSettings()
-            .UsePostgreSqlStorage(options => options.UseNpgsqlConnection(connectionString)));
+        // [CONFIG] Hangfire:Enabled - disabled in integration tests (appsettings.Testing.json), which run
+        // against an in-memory SQLite database with no PostgreSQL-backed Hangfire storage available.
+        if (configuration.GetValue("Hangfire:Enabled", true))
+        {
+            services.AddHangfire(config => config
+                .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+                .UseSimpleAssemblyNameTypeSerializer()
+                .UseRecommendedSerializerSettings()
+                .UsePostgreSqlStorage(options => options.UseNpgsqlConnection(connectionString)));
 
-        services.AddHangfireServer();
+            services.AddHangfireServer();
+        }
 
         return services;
     }

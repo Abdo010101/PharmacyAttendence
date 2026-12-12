@@ -53,7 +53,11 @@ app.UseAuthorization();
 
 app.MapHealthChecks("/health");
 app.MapControllers();
-app.MapHangfireDashboard("/hangfire");
+
+if (builder.Configuration.GetValue("Hangfire:Enabled", true))
+{
+    app.MapHangfireDashboard("/hangfire");
+}
 
 app.Run();
 
