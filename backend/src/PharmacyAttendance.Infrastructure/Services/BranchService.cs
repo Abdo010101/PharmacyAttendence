@@ -40,6 +40,20 @@ public sealed class BranchService(AppDbContext db, ICurrentUser currentUser, IDa
         return Result.Success(ToDto(branch));
     }
 
+    public async Task<Result<BranchDto>> GetByIdAsync(Guid id, CancellationToken ct)
+    {
+        if (currentUser.OrganizationId is null)
+            return Result.Failure<BranchDto>(new Error("FORBIDDEN", "مش مسموحلك تعمل ده."));
+
+        // Tenant filter on db.Branches scopes this to the caller's organization,
+        // so a branch belonging to another org resolves the same as a missing one (TC-SEC-01, FR-BRN-002).
+        var branch = await db.Branches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (branch is null)
+            return Result.Failure<BranchDto>(new Error("NOT_FOUND", "الفرع غير موجود."));
+
+        return Result.Success(ToDto(branch));
+    }
+
     public async Task<Result<IReadOnlyList<BranchDto>>> ListAsync(CancellationToken ct)
     {
         if (currentUser.OrganizationId is null)

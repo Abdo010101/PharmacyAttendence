@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-13 (session end)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -34,6 +34,12 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added JWT RS256 service, Argon2id password hashing, Serilog, Swagger, Hangfire.PostgreSql wiring, health check, exception middleware with SRS-style error shape.
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
+
+### P1/M1 — TC-SEC-01 tenant isolation + branch detail (2026-12-13)
+- Added `GET /api/v1/branches/{id}` (OwnerOnly, FR-BRN-002 detail) returning `NOT_FOUND` for a missing branch or one belonging to another organization, relying on the EF Core tenant query filter (DI-3, NFR-SEC-003).
+- Added `IBranchService.GetByIdAsync` / `BranchService.GetByIdAsync` implementing the above.
+- Added `PharmacyAttendance.Api.Tests` tenant-isolation suite (`Security/TenantIsolationTests.cs`) backed by an in-memory Sqlite provider (no live Postgres needed): TC-SEC-01 ("owner A cannot see branch B1 of org B" → `NOT_FOUND`/404-equivalent), own-org success case, `ListAsync` org scoping, and `FORBIDDEN` for a caller with no organization.
+- Added `Microsoft.EntityFrameworkCore.Sqlite` test-only dependency and `TestSupport/FakeCurrentUser.cs` + `TestSupport/SqliteAppDbContextFactory.cs` helpers.
 
 ## 2. Files Created or Modified
 
@@ -69,6 +75,9 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - `backend/src/PharmacyAttendance.Api/Services/CurrentUser.cs`
 - `backend/src/PharmacyAttendance.Api/Controllers/*` (`AuthController.cs`, `MeController.cs`, `AppController.cs`, `BranchesController.cs`, `EmployeesController.cs`)
 - `backend/tests/PharmacyAttendance.Domain.Tests/ResultTests.cs`
+- `backend/tests/PharmacyAttendance.Api.Tests/Security/TenantIsolationTests.cs` (TC-SEC-01)
+- `backend/tests/PharmacyAttendance.Api.Tests/TestSupport/FakeCurrentUser.cs`
+- `backend/tests/PharmacyAttendance.Api.Tests/TestSupport/SqliteAppDbContextFactory.cs`
 
 ### Mobile
 - `apps/mobile/` Flutter scaffold created (`flutter create --org com.pharmacy --project-name pharmacy_attendance --platforms android,ios mobile`)
@@ -84,20 +93,22 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 | P1 auth/org foundation | Partial | Register/login/refresh/activate/logout, /me, /app/config implemented |
 | Branch/employee basics | Partial | Create/list branch, create employee+invite, reset device implemented |
 | EF migration | Created, not applied | InitialCreate generated; no local DB verified in this session |
-| Tenant/RBAC hardening | Partial | Global filter + basic policies; no TC-SEC-01 tests yet |
+| Tenant/RBAC hardening | Partial | Global filter + basic policies; TC-SEC-01 tenant-isolation tests now in place (service-level, Sqlite) |
 | Attendance engine (§6) | Not started | P2/M2 |
 | Flutter feature implementation | Not started | Only scaffold/folder structure |
-| Tests | Minimal | 2 domain tests pass; no API/integration tests |
+| Tests | Minimal | 2 domain tests + 5 API/service tests pass; no full HTTP integration tests yet |
 
 ## 4. Tests Executed and Their Results
 
-Executed on 2026-11-23 from `backend/`:
+Executed on 2026-12-13 from `backend/` (note: this sandbox had no .NET SDK preinstalled; `dotnet-sdk-10.0` was installed via `apt-get install dotnet-sdk-10.0` before running these):
 
 | Command | Result |
 |---|---|
-| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, warnings only (transitive vulnerable packages: System.Security.Cryptography.Pkcs/Xml, Newtonsoft.Json) |
-| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
-| `flutter analyze/test` | **Not run** (mobile not implemented yet) |
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, warnings only (same transitive vulnerable packages as before: System.Security.Cryptography.Pkcs/Xml, Microsoft.Bcl.Cryptography, System.Text.Json, plus a new SQLitePCLRaw.lib.e_sqlite3 test-only warning) |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed. `PharmacyAttendance.Api.Tests`: 5 passed (new `Security/TenantIsolationTests.cs`, TC-SEC-01), 0 failed, 0 skipped. |
+| `flutter analyze/test` | **Not run** (no Flutter code touched this session) |
+
+Previously executed on 2026-11-23 (for history): `dotnet build` PASS (0 errors); `dotnet test` PASS — Domain.Tests 2 passed; Api.Tests had no tests discovered.
 
 ## 5. Known Bugs and Unresolved Issues
 
@@ -105,8 +116,8 @@ Executed on 2026-11-23 from `backend/`:
 - **Tenant filter caveat:** global query filter uses `ICurrentUser.OrganizationId`; services still must explicitly scope by org and handle unauthenticated/system contexts carefully.
 - **Auth hardening incomplete:** no rate limiting (NFR-SEC-006), no `X-Device-Id` enforcement middleware, no full device-binding semantics for all attendance endpoints.
 - **JWT dev key ephemeral:** if `Jwt:RsaPrivateKeyPem` not configured, RSA key is generated in memory; tokens invalid after restart. Configure persistent key before real environments.
-- **No RBAC/tenant integration tests:** TC-SEC-01 not implemented.
-- **Api.Tests empty:** no integration tests yet.
+- **RBAC/tenant tests:** TC-SEC-01 now covered at the service layer (Sqlite in-memory); still no full HTTP-level `WebApplicationFactory` integration tests (blocked by Hangfire's `UsePostgreSqlStorage` connecting eagerly during `AddInfrastructure`, before a test host can swap it out — needs a testing-environment guard in `Program.cs`/`DependencyInjection.cs` to defer/skip Hangfire storage setup).
+- **Api.Tests previously empty:** now has a `Security/TenantIsolationTests.cs` suite; still no full request/response integration tests through the HTTP pipeline.
 - **Vulnerable transitive packages:** warnings for `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `Newtonsoft.Json`; remediate during hardening.
 - **Mobile default template:** `apps/mobile/lib/main.dart` still Flutter counter app; SRS mobile features not started.
 - **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate, no branch edit/deactivate, no manager-branch scope checks beyond basic role check.
@@ -116,13 +127,14 @@ Executed on 2026-11-23 from `backend/`:
 
 ### Immediate P1/M1
 - [ ] Apply InitialCreate migration to local Postgres and smoke-test auth endpoints.
-- [ ] Add integration tests (WebApplicationFactory + test DB) for register/login/refresh/activate/tenant isolation.
-- [ ] Implement TC-SEC-01-style RBAC/tenant tests.
+- [ ] Add full HTTP-level integration tests (`WebApplicationFactory` + test DB) for register/login/refresh/activate. Needs `Program.cs`/`Infrastructure.DependencyInjection` to allow skipping/deferring Hangfire's `UsePostgreSqlStorage` in a `Testing` environment first (it connects eagerly today, before a `WebApplicationFactory` override can intervene).
+- [x] Implement TC-SEC-01-style RBAC/tenant tests (2026-12-13) — service-level, Sqlite in-memory provider, see `backend/tests/PharmacyAttendance.Api.Tests/Security/TenantIsolationTests.cs`.
 - [ ] Add rate limiting for login/activate/events (NFR-SEC-006).
 - [ ] Enforce `X-Device-Id` for attendance-role protected endpoints.
-- [ ] Add invite regenerate, employee list/get/edit/deactivate, branch edit/deactivate.
+- [ ] Add invite regenerate, employee list/get/edit/deactivate, branch edit/deactivate. (Branch `GET /branches/{id}` detail done 2026-12-13; edit/deactivate and employee CRUD still pending.)
 - [ ] Add `/app/config`, `/me` contract alignment to SRS §10.2/10.3 as needed.
 - [ ] Add audit log entity/service for auth/admin actions.
+- [ ] Remediate vulnerable transitive package warnings (System.Security.Cryptography.Pkcs/Xml, Microsoft.Bcl.Cryptography, System.Text.Json) — still present after installing dotnet-sdk-10.0 this session; likely requires bumping/pinning direct references once upstream patches land.
 
 ### P2/M2 (SRS)
 - [ ] Pure attendance engine per §6 with TC-CALC-01..07.
@@ -150,3 +162,5 @@ Executed on 2026-11-23 from `backend/`:
 - Check `AGENTS.md` for commands/conventions and `development_progress.md` for current state.
 - Current approved deviations/defaults: ASP.NET/Hangfire instead of NestJS/BullMQ; Android-first delivery priority; OI-1..14 defaults accepted unless user changes them.
 - There are uncommitted changes in the workspace; review `git status` before starting new work.
+- This sandbox had no .NET SDK preinstalled as of 2026-12-13; `sudo apt-get update && sudo apt-get install -y dotnet-sdk-10.0` (Ubuntu 24.04 package) worked and matches the `net10.0` target. Future sessions in a fresh container will likely need to repeat this before `dotnet build`/`test` will run.
+- Full HTTP `WebApplicationFactory` integration tests are still blocked: `Infrastructure.DependencyInjection.AddInfrastructure` calls `UsePostgreSqlStorage` for Hangfire unconditionally and eagerly (attempts a real Postgres connection as soon as `Program.cs` runs), before a test host's `ConfigureWebHost` override can swap in a test `DbContext`/skip Hangfire. Fixing this (e.g. branching on `IHostEnvironment.EnvironmentName == "Testing"`, or making schema/connection setup lazy) would unblock real end-to-end auth/tenant-isolation tests over HTTP.
