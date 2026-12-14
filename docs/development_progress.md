@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-14 (session end)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -34,6 +34,9 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added JWT RS256 service, Argon2id password hashing, Serilog, Swagger, Hangfire.PostgreSql wiring, health check, exception middleware with SRS-style error shape.
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
+
+### P1/M1 — Backend hardening (2026-12-14)
+- Remediated all `dotnet list package --vulnerable` findings (NU1902/NU1903) across the solution (NFR-SEC-011, ASVS dependency-management baseline): pinned the transitive packages floor-pinned by `Microsoft.EntityFrameworkCore.Design`, `System.IdentityModel.Tokens.Jwt`/`Microsoft.IdentityModel.Tokens`, and `Microsoft.AspNetCore.Authentication.JwtBearer` — `Microsoft.Bcl.Cryptography` → 10.0.16, `System.Security.Cryptography.Pkcs` → 10.0.16, `System.Security.Cryptography.Xml` → 10.0.16, `System.Text.Json` → 11.0.1 — via explicit `PackageReference` overrides in `PharmacyAttendance.Application/Infrastructure/Api` and `PharmacyAttendance.Api.Tests`. `dotnet list PharmacyAttendance.slnx package --vulnerable --include-transitive` now reports no vulnerable packages in any project.
 
 ## 2. Files Created or Modified
 
@@ -99,15 +102,24 @@ Executed on 2026-11-23 from `backend/`:
 | `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
 | `flutter analyze/test` | **Not run** (mobile not implemented yet) |
 
+Re-executed on 2026-12-14 from `backend/` (dependency remediation session; sandbox had no .NET SDK preinstalled this run either — installed via `apt-get install -y dotnet-sdk-10.0`, which worked where the `dotnet-install.sh`/`dotnet.microsoft.com` CDN path is network-policy-blocked in this sandbox):
+
+| Command | Result |
+|---|---|
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, **0 warnings** (down from 46; see P1/M1 hardening note above) |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered (unchanged, out of scope this session). |
+| `dotnet list PharmacyAttendance.slnx package --vulnerable --include-transitive` | **PASS** — no vulnerable packages in any of the 6 projects |
+| `flutter analyze/test` | **Not run** (no Flutter code touched; Flutter SDK also not present in this sandbox) |
+
 ## 5. Known Bugs and Unresolved Issues
 
 - **No DB applied/verified:** migration exists but was not applied to a live PostgreSQL instance.
 - **Tenant filter caveat:** global query filter uses `ICurrentUser.OrganizationId`; services still must explicitly scope by org and handle unauthenticated/system contexts carefully.
 - **Auth hardening incomplete:** no rate limiting (NFR-SEC-006), no `X-Device-Id` enforcement middleware, no full device-binding semantics for all attendance endpoints.
 - **JWT dev key ephemeral:** if `Jwt:RsaPrivateKeyPem` not configured, RSA key is generated in memory; tokens invalid after restart. Configure persistent key before real environments.
-- **No RBAC/tenant integration tests:** TC-SEC-01 not implemented.
-- **Api.Tests empty:** no integration tests yet.
-- **Vulnerable transitive packages:** warnings for `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `Newtonsoft.Json`; remediate during hardening.
+- **No RBAC/tenant integration tests on `main`:** TC-SEC-01 not yet merged. ⚠️ Two bot PRs already implement this and are open/unmerged — **check these before picking this task again**: [PR #1](https://github.com/Abdo010101/PharmacyAttendence/pull/1) (`bot/daily-2026-12-12`, WebApplicationFactory HTTP-level tests + `Hangfire:Enabled` flag) and [PR #2](https://github.com/Abdo010101/PharmacyAttendence/pull/2) (`bot/daily-2026-12-13`, SQLite service-level tests + `GET /branches/{id}`). Recommendation from the 2026-12-13 session stands: merge #1 first, then review #2 mainly for its `GET /branches/{id}` addition.
+- **Api.Tests empty on `main`:** no integration tests yet merged (see above — already addressed in unmerged PRs #1/#2).
+- ~~**Vulnerable transitive packages**~~ — **Resolved 2026-12-14**, see P1/M1 hardening note and §4 above.
 - **Mobile default template:** `apps/mobile/lib/main.dart` still Flutter counter app; SRS mobile features not started.
 - **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate, no branch edit/deactivate, no manager-branch scope checks beyond basic role check.
 - **No OpenAPI security scheme polish:** Swagger works but auth header/device header documentation not finalized.
@@ -116,9 +128,10 @@ Executed on 2026-11-23 from `backend/`:
 
 ### Immediate P1/M1
 - [ ] Apply InitialCreate migration to local Postgres and smoke-test auth endpoints.
-- [ ] Add integration tests (WebApplicationFactory + test DB) for register/login/refresh/activate/tenant isolation.
-- [ ] Implement TC-SEC-01-style RBAC/tenant tests.
+- [ ] Add integration tests (WebApplicationFactory + test DB) for register/login/refresh/activate/tenant isolation. *(implemented but unmerged — see PR #1 in §5 Known Bugs)*
+- [ ] Implement TC-SEC-01-style RBAC/tenant tests. *(implemented but unmerged — see PR #1/#2 in §5 Known Bugs; check before re-picking)*
 - [ ] Add rate limiting for login/activate/events (NFR-SEC-006).
+- [x] Remediate vulnerable transitive package warnings (NU1902/NU1903) — done 2026-12-14, see §1 P1/M1 hardening note.
 - [ ] Enforce `X-Device-Id` for attendance-role protected endpoints.
 - [ ] Add invite regenerate, employee list/get/edit/deactivate, branch edit/deactivate.
 - [ ] Add `/app/config`, `/me` contract alignment to SRS §10.2/10.3 as needed.
@@ -149,4 +162,5 @@ Executed on 2026-11-23 from `backend/`:
 - Read `docs/SRS.md` selectively by milestone; do not reload entire file.
 - Check `AGENTS.md` for commands/conventions and `development_progress.md` for current state.
 - Current approved deviations/defaults: ASP.NET/Hangfire instead of NestJS/BullMQ; Android-first delivery priority; OI-1..14 defaults accepted unless user changes them.
-- There are uncommitted changes in the workspace; review `git status` before starting new work.
+- **Before picking a pending task, check open unmerged bot PRs** (`gh api repos/Abdo010101/PharmacyAttendence/pulls?state=open`) — `docs/development_progress.md` on `main` only reflects *merged* work, so an unmerged PR can make a "pending" item here already done. This has caused the same TC-SEC-01 task to be picked three sessions running (2026-12-12, -13, and almost again on -14); see §5 Known Bugs.
+- **Cloud sandbox sessions get a fresh container with no .NET SDK and no Flutter SDK preinstalled.** `dotnet-install.sh`/`dotnet.microsoft.com`/`aka.ms` are blocked by this environment's network policy, but `apt-get update && apt-get install -y dotnet-sdk-10.0` works (Ubuntu 24.04 ships .NET via its own apt feed) and is fast (~15s). Flutter has no apt package here; installing it from scratch would be a large, slow download — not yet attempted/needed since no Flutter pending task has been picked.
