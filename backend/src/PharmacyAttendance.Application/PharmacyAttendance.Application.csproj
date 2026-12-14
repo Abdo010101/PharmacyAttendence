@@ -9,6 +9,12 @@
     <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.23.0" />
   </ItemGroup>
 
+  <!-- Pin transitive package floor-pinned by Microsoft.IdentityModel.Tokens to the patched
+       version; see docs/development_progress.md Known Bugs (NFR-SEC-011). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
