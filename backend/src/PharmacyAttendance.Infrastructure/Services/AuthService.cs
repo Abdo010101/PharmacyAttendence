@@ -12,8 +12,12 @@ public sealed class AuthService(
     AppDbContext db,
     IPasswordHasher passwordHasher,
     IJwtTokenService jwtTokenService,
-    IDateTimeProvider clock) : IAuthService
+    IDateTimeProvider clock,
+    IRateLimiter rateLimiter) : IAuthService
 {
+    private static readonly Error RateLimited = new("RATE_LIMITED", "محاولات كتير. جرب تاني بعد شوية.");
+
+
     public async Task<Result<AuthResponse>> RegisterOwnerAsync(RegisterOwnerRequest request, CancellationToken ct)
     {
         var mobile = NormalizeMobile(request.Mobile);
@@ -68,6 +72,12 @@ public sealed class AuthService(
     public async Task<Result<AuthResponse>> LoginAsync(LoginRequest request, CancellationToken ct)
     {
         var mobile = NormalizeMobile(request.Mobile);
+
+        // NFR-SEC-006: 5 login attempts / 15 min per mobile, independent of the
+        // per-IP limit (enforced in the API layer) and the AC2 failed-attempt lockout below.
+        if (!rateLimiter.TryAcquire($"login:{mobile}", 5, TimeSpan.FromMinutes(15)))
+            return Result.Failure<AuthResponse>(RateLimited);
+
         var user = await db.Users.Include(x => x.Devices).FirstOrDefaultAsync(x => x.MobileE164 == mobile, ct);
         if (user is null || string.IsNullOrWhiteSpace(user.PasswordHash))
             return Result.Failure<AuthResponse>(new Error("INVALID_CREDENTIALS", "رقم الموبايل أو كلمة السر غلط"));

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using PharmacyAttendance.Application.Common.Interfaces;
 using PharmacyAttendance.Application.Features.Auth;
 using PharmacyAttendance.Domain.Common;
@@ -17,6 +18,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting("login-ip")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken ct)
     {
         var result = await authService.LoginAsync(request, ct);
@@ -31,6 +33,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     }
 
     [HttpPost("activate")]
+    [EnableRateLimiting("activate-ip")]
     public async Task<IActionResult> Activate([FromBody] ActivateInviteRequest request, CancellationToken ct)
     {
         var result = await authService.ActivateInviteAsync(request, ct);
@@ -61,6 +64,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
             "DEVICE_NOT_BOUND" => StatusCodes.Status403Forbidden,
             "FORBIDDEN" => StatusCodes.Status403Forbidden,
             "INVALID_REFRESH" => StatusCodes.Status401Unauthorized,
+            "RATE_LIMITED" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest
         };
 
