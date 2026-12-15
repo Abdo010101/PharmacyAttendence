@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-15 (daily bot session)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -34,6 +34,12 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added JWT RS256 service, Argon2id password hashing, Serilog, Swagger, Hangfire.PostgreSql wiring, health check, exception middleware with SRS-style error shape.
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
+
+### P1/M1 — RBAC/Tenant Isolation Tests (2026-12-15, daily bot session)
+- Added `GET /api/v1/branches/{id}` (OwnerOnly, FR-BRN-003/§10.2) — detail endpoint required to exercise SRS §16 TC-SEC-01, which was previously untestable because no single-branch read existed. `BranchService.GetByIdAsync` relies on the existing `AppDbContext` tenant query filter so a branch from another organization is indistinguishable from a missing one and surfaces as `NOT_FOUND` (404), per NFR-SEC-003.
+- Added `PharmacyAttendance.Api.Tests` test support: `SqliteTestDbContextFactory` (SQLite in-memory `AppDbContext`, no live Postgres needed) and a mutable `TestCurrentUser` fake so a single context can impersonate different orgs/roles and exercise the real `ITenantEntity` query filter end-to-end.
+- Added `BranchTenantIsolationTests` implementing SRS TC-SEC-01 verbatim (owner A of org A requesting branch B1 of org B → 404) plus a positive same-org case and a list-isolation case (DI-3).
+- Added `EmployeeRbacAndTenantTests` covering NFR-SEC-003 for the Employees feature: a Manager cannot invite another Manager (role-escalation guard), a Manager can invite an Employee, a branch from a foreign org is rejected on employee creation, and `ResetDeviceAsync` on a user from another organization returns `NOT_FOUND` without mutating that user's device.
 
 ## 2. Files Created or Modified
 
@@ -69,6 +75,12 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - `backend/src/PharmacyAttendance.Api/Services/CurrentUser.cs`
 - `backend/src/PharmacyAttendance.Api/Controllers/*` (`AuthController.cs`, `MeController.cs`, `AppController.cs`, `BranchesController.cs`, `EmployeesController.cs`)
 - `backend/tests/PharmacyAttendance.Domain.Tests/ResultTests.cs`
+- `backend/src/PharmacyAttendance.Application/Common/Interfaces/IBranchService.cs` (added `GetByIdAsync`)
+- `backend/src/PharmacyAttendance.Infrastructure/Services/BranchService.cs` (added `GetByIdAsync`, FR-BRN-003/TC-SEC-01)
+- `backend/src/PharmacyAttendance.Api/Controllers/BranchesController.cs` (added `GET /branches/{id}`, OwnerOnly)
+- `backend/tests/PharmacyAttendance.Api.Tests/TestSupport/*` (`SqliteTestDbContextFactory.cs`, `TestCurrentUser.cs`, `Fakes.cs`)
+- `backend/tests/PharmacyAttendance.Api.Tests/BranchTenantIsolationTests.cs` (TC-SEC-01)
+- `backend/tests/PharmacyAttendance.Api.Tests/EmployeeRbacAndTenantTests.cs` (NFR-SEC-003 for Employees)
 
 ### Mobile
 - `apps/mobile/` Flutter scaffold created (`flutter create --org com.pharmacy --project-name pharmacy_attendance --platforms android,ios mobile`)
@@ -82,12 +94,12 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 | Repo bootstrap | Done | Monorepo, SRS, README, AGENTS, progress file present |
 | Backend clean-arch skeleton | Done | Builds with 0 errors |
 | P1 auth/org foundation | Partial | Register/login/refresh/activate/logout, /me, /app/config implemented |
-| Branch/employee basics | Partial | Create/list branch, create employee+invite, reset device implemented |
+| Branch/employee basics | Partial | Create/list/get branch, create employee+invite, reset device implemented |
 | EF migration | Created, not applied | InitialCreate generated; no local DB verified in this session |
-| Tenant/RBAC hardening | Partial | Global filter + basic policies; no TC-SEC-01 tests yet |
+| Tenant/RBAC hardening | Partial | Global filter + basic policies; TC-SEC-01-style tests now in place for Branches/Employees |
 | Attendance engine (§6) | Not started | P2/M2 |
 | Flutter feature implementation | Not started | Only scaffold/folder structure |
-| Tests | Minimal | 2 domain tests pass; no API/integration tests |
+| Tests | Growing | 2 domain tests + 7 Api.Tests (SQLite in-memory RBAC/tenant isolation) pass; no live-DB integration tests |
 
 ## 4. Tests Executed and Their Results
 
@@ -99,28 +111,34 @@ Executed on 2026-11-23 from `backend/`:
 | `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
 | `flutter analyze/test` | **Not run** (mobile not implemented yet) |
 
+Executed on 2026-12-15 (daily bot session) from `backend/` (.NET SDK installed via `apt-get install dotnet-sdk-10.0`; no live Postgres in this sandbox):
+
+| Command | Result |
+|---|---|
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, warnings only (same pre-existing transitive vulnerable packages, unchanged by this session) |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed. `PharmacyAttendance.Api.Tests`: 7 passed, 0 failed, 0 skipped (SQLite in-memory provider; TC-SEC-01 + employee RBAC/tenant tests). |
+| `flutter analyze/test` | **Not run** (no Flutter code touched this session) |
+
 ## 5. Known Bugs and Unresolved Issues
 
 - **No DB applied/verified:** migration exists but was not applied to a live PostgreSQL instance.
 - **Tenant filter caveat:** global query filter uses `ICurrentUser.OrganizationId`; services still must explicitly scope by org and handle unauthenticated/system contexts carefully.
 - **Auth hardening incomplete:** no rate limiting (NFR-SEC-006), no `X-Device-Id` enforcement middleware, no full device-binding semantics for all attendance endpoints.
 - **JWT dev key ephemeral:** if `Jwt:RsaPrivateKeyPem` not configured, RSA key is generated in memory; tokens invalid after restart. Configure persistent key before real environments.
-- **No RBAC/tenant integration tests:** TC-SEC-01 not implemented.
-- **Api.Tests empty:** no integration tests yet.
+- **Api.Tests covers service-layer RBAC/tenant isolation only:** `BranchTenantIsolationTests`/`EmployeeRbacAndTenantTests` exercise `BranchService`/`EmployeeService` directly against a SQLite in-memory `AppDbContext`; there is still no `WebApplicationFactory`-based HTTP-layer integration test (blocked by Hangfire's `UsePostgreSqlStorage` wanting a live Postgres connection at host startup — would need a `Testing` environment branch in `Program.cs`/`Infrastructure.DependencyInjection` to skip Hangfire server startup, left for a future session).
 - **Vulnerable transitive packages:** warnings for `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `Newtonsoft.Json`; remediate during hardening.
 - **Mobile default template:** `apps/mobile/lib/main.dart` still Flutter counter app; SRS mobile features not started.
-- **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate, no branch edit/deactivate, no manager-branch scope checks beyond basic role check.
+- **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate; branch now has `GET /branches/{id}` but still no edit/deactivate; no manager-branch scope checks beyond basic role check.
 - **No OpenAPI security scheme polish:** Swagger works but auth header/device header documentation not finalized.
 
 ## 6. Pending Tasks
 
 ### Immediate P1/M1
 - [ ] Apply InitialCreate migration to local Postgres and smoke-test auth endpoints.
-- [ ] Add integration tests (WebApplicationFactory + test DB) for register/login/refresh/activate/tenant isolation.
-- [ ] Implement TC-SEC-01-style RBAC/tenant tests.
+- [ ] Add HTTP-layer integration tests (WebApplicationFactory + test DB) for register/login/refresh/activate; requires skipping Hangfire server startup in a `Testing` environment first.
 - [ ] Add rate limiting for login/activate/events (NFR-SEC-006).
 - [ ] Enforce `X-Device-Id` for attendance-role protected endpoints.
-- [ ] Add invite regenerate, employee list/get/edit/deactivate, branch edit/deactivate.
+- [ ] Add invite regenerate, employee list/get/edit/deactivate, branch edit/deactivate (branch `GET /branches/{id}` done 2026-12-15).
 - [ ] Add `/app/config`, `/me` contract alignment to SRS §10.2/10.3 as needed.
 - [ ] Add audit log entity/service for auth/admin actions.
 
