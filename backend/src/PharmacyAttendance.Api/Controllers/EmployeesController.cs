@@ -18,6 +18,35 @@ public sealed class EmployeesController(IEmployeeService employeeService) : Cont
         return FromResult(result, created: true);
     }
 
+    [HttpGet]
+    public async Task<IActionResult> List([FromQuery] Guid? branchId, [FromQuery] string? status, [FromQuery] string? search, CancellationToken ct)
+    {
+        var result = await employeeService.ListAsync(new EmployeeListQuery(branchId, status, search), ct);
+        return FromResult(result);
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> GetById(Guid id, CancellationToken ct)
+    {
+        var result = await employeeService.GetByIdAsync(id, ct);
+        return FromResult(result);
+    }
+
+    [HttpPatch("{id:guid}")]
+    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateEmployeeRequest request, CancellationToken ct)
+    {
+        var result = await employeeService.UpdateAsync(id, request, ct);
+        return FromResult(result);
+    }
+
+    [HttpPost("{id:guid}/deactivate")]
+    [Authorize(Policy = "OwnerOnly")]
+    public async Task<IActionResult> Deactivate(Guid id, CancellationToken ct)
+    {
+        var result = await employeeService.DeactivateAsync(id, ct);
+        return result.IsSuccess ? Ok(new { ok = true }) : Error(result.Error);
+    }
+
     [HttpPost("{id:guid}/reset-device")]
     public async Task<IActionResult> ResetDevice(Guid id, CancellationToken ct)
     {
