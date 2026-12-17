@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-17 (session end)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -34,6 +34,13 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added JWT RS256 service, Argon2id password hashing, Serilog, Swagger, Hangfire.PostgreSql wiring, health check, exception middleware with SRS-style error shape.
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
+
+### P1/M1 — Vulnerable transitive package remediation (completed, 2026-12-17)
+- Remediated all 46 `dotnet build` NU1902/NU1903 advisory warnings (`System.Text.Json`, `Microsoft.Bcl.Cryptography`, `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`) flagged in §5 Known Bugs.
+- Bumped `Microsoft.IdentityModel.Tokens` / `System.IdentityModel.Tokens.Jwt` 8.23.0 → 8.25.0 (`PharmacyAttendance.Application`, `PharmacyAttendance.Infrastructure`) — latest stable patch line, NFR-SEC-004 (JWT RS256).
+- Added direct `PackageReference` pins to the patched `11.0.1` releases of `Microsoft.Bcl.Cryptography`, `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, and `System.Text.Json` in `PharmacyAttendance.Api`, `PharmacyAttendance.Application`, `PharmacyAttendance.Infrastructure`, and `PharmacyAttendance.Api.Tests` to override the vulnerable transitive versions pulled in via `Microsoft.IdentityModel.Tokens`/EF Core Design (verified net10.0-compatible before pinning).
+- Verified with `dotnet list PharmacyAttendance.slnx package --vulnerable --include-transitive`: 0 vulnerable packages remain (previously 4 distinct advisories across 5 projects).
+- No source/behavior changes; `dotnet build` now reports 0 warnings, 0 errors. `dotnet test` unchanged (2/2 Domain tests pass).
 
 ## 2. Files Created or Modified
 
@@ -99,6 +106,16 @@ Executed on 2026-11-23 from `backend/`:
 | `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
 | `flutter analyze/test` | **Not run** (mobile not implemented yet) |
 
+Executed on 2026-12-17 from `backend/` (.NET 10 SDK installed via apt in this sandbox session; no Postgres available):
+
+| Command | Result |
+|---|---|
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, **0 warnings** (previously 46 NU1902/NU1903 advisory warnings) |
+| `dotnet list PharmacyAttendance.slnx package --vulnerable --include-transitive` | **PASS** — 0 vulnerable packages across all 6 projects |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered (unchanged, pre-existing). |
+| `dotnet run --project src/PharmacyAttendance.Api` (smoke test, ~12s, no DB) | **PASS** — process starts and stays up without crypto/DI startup exceptions |
+| `flutter analyze/test` | **Not run** (no Flutter changes this session) |
+
 ## 5. Known Bugs and Unresolved Issues
 
 - **No DB applied/verified:** migration exists but was not applied to a live PostgreSQL instance.
@@ -107,7 +124,6 @@ Executed on 2026-11-23 from `backend/`:
 - **JWT dev key ephemeral:** if `Jwt:RsaPrivateKeyPem` not configured, RSA key is generated in memory; tokens invalid after restart. Configure persistent key before real environments.
 - **No RBAC/tenant integration tests:** TC-SEC-01 not implemented.
 - **Api.Tests empty:** no integration tests yet.
-- **Vulnerable transitive packages:** warnings for `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `Newtonsoft.Json`; remediate during hardening.
 - **Mobile default template:** `apps/mobile/lib/main.dart` still Flutter counter app; SRS mobile features not started.
 - **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate, no branch edit/deactivate, no manager-branch scope checks beyond basic role check.
 - **No OpenAPI security scheme polish:** Swagger works but auth header/device header documentation not finalized.
@@ -123,6 +139,7 @@ Executed on 2026-11-23 from `backend/`:
 - [ ] Add invite regenerate, employee list/get/edit/deactivate, branch edit/deactivate.
 - [ ] Add `/app/config`, `/me` contract alignment to SRS §10.2/10.3 as needed.
 - [ ] Add audit log entity/service for auth/admin actions.
+- [x] Remediate vulnerable transitive NuGet packages (System.Security.Cryptography.Pkcs/Xml, Microsoft.Bcl.Cryptography, System.Text.Json) — done 2026-12-17, see §1.
 
 ### P2/M2 (SRS)
 - [ ] Pure attendance engine per §6 with TC-CALC-01..07.
@@ -150,3 +167,4 @@ Executed on 2026-11-23 from `backend/`:
 - Check `AGENTS.md` for commands/conventions and `development_progress.md` for current state.
 - Current approved deviations/defaults: ASP.NET/Hangfire instead of NestJS/BullMQ; Android-first delivery priority; OI-1..14 defaults accepted unless user changes them.
 - There are uncommitted changes in the workspace; review `git status` before starting new work.
+- Sandboxed sessions may not have the .NET SDK preinstalled; `apt-get install -y dotnet-sdk-10.0` (Ubuntu 24.04 noble universe) works offline-proxy-friendly and matches `net10.0`. `dotnetcli.azureedge.net` (the official dotnet-install.sh mirror) is blocked by the sandbox's network egress policy — use apt instead, not the install script.
