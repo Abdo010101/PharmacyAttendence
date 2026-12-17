@@ -9,7 +9,7 @@ using PharmacyAttendance.Infrastructure.Persistence;
 
 namespace PharmacyAttendance.Infrastructure.Services;
 
-public sealed class EmployeeService(AppDbContext db, ICurrentUser currentUser, IPasswordHasher passwordHasher, IDateTimeProvider clock) : IEmployeeService
+public sealed class EmployeeService(AppDbContext db, ICurrentUser currentUser, IPasswordHasher passwordHasher, IDateTimeProvider clock, IAuditLogService auditLog) : IEmployeeService
 {
     public async Task<Result<InviteCodeResponse>> CreateAsync(CreateEmployeeRequest request, CancellationToken ct)
     {
@@ -69,6 +69,10 @@ public sealed class EmployeeService(AppDbContext db, ICurrentUser currentUser, I
             });
         }
 
+        auditLog.Log("Employee", user.Id, "EmployeeCreated",
+            before: null,
+            after: new { user.FullName, user.MobileE164, Role = user.Role.ToString(), BranchIds = branchIds }); // FR-AUD-001
+
         await db.SaveChangesAsync(ct);
         return Result.Success(new InviteCodeResponse(user.Id, inviteCode, user.InviteExpiresAt.Value));
     }
@@ -83,11 +87,16 @@ public sealed class EmployeeService(AppDbContext db, ICurrentUser currentUser, I
             return Result.Failure(new Error("NOT_FOUND", "مش لاقيين البيانات دي."));
 
         var now = clock.UtcNow;
+        var unboundDeviceIds = new List<Guid>();
         foreach (var device in user.Devices.Where(d => d.UnboundAt == null))
         {
             device.UnboundAt = now;
             device.UpdatedAtUtc = now;
+            unboundDeviceIds.Add(device.Id);
         }
+
+        if (unboundDeviceIds.Count > 0)
+            auditLog.Log("Employee", user.Id, "DeviceReset", before: null, after: new { DeviceIds = unboundDeviceIds }); // FR-AUD-001
 
         await db.SaveChangesAsync(ct);
         return Result.Success();
