@@ -12,6 +12,8 @@ public sealed class CurrentUser(IHttpContextAccessor httpContextAccessor) : ICur
     public string? Role => User?.FindFirstValue(ClaimTypes.Role);
     public Guid? DeviceId => TryGetGuid("device_id");
     public bool IsAuthenticated => User?.Identity?.IsAuthenticated == true;
+    public string? IpAddress => httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+    public string? UserAgent => httpContextAccessor.HttpContext?.Request.Headers.UserAgent.ToString();
 
     private Guid? TryGetGuid(string type)
     {

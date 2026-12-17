@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-17 (session end)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -35,6 +35,15 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
 
+### P1/M1 — Audit log entity/service (completed, 2026-12-17)
+- Added `AuditLog` domain entity (`AuditableEntity` + `ITenantEntity`) per SRS §8 `audit_logs` schema and FR-AUD-001 (actor, entity type/id, action, before/after JSON, reason, IP, user agent).
+- Added EF Core `AuditLogConfiguration` (`jsonb` columns for before/after, composite index on org/entity-type/created-at for FR-AUD-002 filtering) and migration `20261217071927_AddAuditLog`.
+- Added `IAuditLogService`/`AuditLogService`: stages an append-only entry on the current `AppDbContext` (no independent `SaveChangesAsync`, so the entry commits atomically with the write it audits). Registered in `Infrastructure.DependencyInjection`.
+- Extended `ICurrentUser` with `IpAddress`/`UserAgent` (implemented in `Api/Services/CurrentUser.cs` from `HttpContext`) so the audit service can populate those fields without the Infrastructure layer depending on ASP.NET Core directly.
+- Wired into the two admin write actions that exist today: `BranchService.CreateAsync` (`BranchCreated`) and `EmployeeService.CreateAsync`/`ResetDeviceAsync` (`EmployeeCreated`, `DeviceReset`) — all actions FR-AUD-001 lists that already have an implementation on `main`. Branch/employee edit/deactivate, invite regenerate, settings changes, session corrections and request decisions are **not yet wired** because those actions don't exist on `main` yet (they're mid-flight in other open PRs); whoever merges that work should add the matching `auditLog.Log(...)` calls at the same time.
+- Added `Microsoft.EntityFrameworkCore.InMemory` to `PharmacyAttendance.Api.Tests` and 6 new unit tests (`AuditLogServiceTests`, `BranchServiceAuditLogTests`, `EmployeeServiceAuditLogTests`) covering: entry shape/serialization, tenant/actor population, no-op when unauthenticated, and audit-on-create/reset-device behavior.
+- Deliberately out of scope this session: `GET /audit` read endpoint (FR-AUD-002, "Should" priority) — left as a follow-up; the pending-tasks list below now reflects this split.
+
 ## 2. Files Created or Modified
 
 ### Root / Docs
@@ -62,13 +71,19 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - `backend/src/PharmacyAttendance.Infrastructure/Persistence/AppDbContext.cs`
 - `backend/src/PharmacyAttendance.Infrastructure/Persistence/Configurations/*`
 - `backend/src/PharmacyAttendance.Infrastructure/Persistence/Migrations/20261122220627_InitialCreate*`
-- `backend/src/PharmacyAttendance.Infrastructure/Services/*` (`DateTimeProvider.cs`, `Argon2PasswordHasher.cs`, `JwtTokenService.cs`, `AuthService.cs`, `BranchService.cs`, `EmployeeService.cs`)
+- `backend/src/PharmacyAttendance.Infrastructure/Services/*` (`DateTimeProvider.cs`, `Argon2PasswordHasher.cs`, `JwtTokenService.cs`, `AuthService.cs`, `BranchService.cs`, `EmployeeService.cs`, `AuditLogService.cs`)
+- `backend/src/PharmacyAttendance.Domain/Entities/AuditLog.cs`
+- `backend/src/PharmacyAttendance.Application/Common/Interfaces/IAuditLogService.cs`
+- `backend/src/PharmacyAttendance.Infrastructure/Persistence/Configurations/AuditLogConfiguration.cs`
+- `backend/src/PharmacyAttendance.Infrastructure/Persistence/Migrations/20261217071927_AddAuditLog*`
 - `backend/src/PharmacyAttendance.Api/Program.cs`
 - `backend/src/PharmacyAttendance.Api/appsettings.json`
 - `backend/src/PharmacyAttendance.Api/Middleware/ExceptionHandlingMiddleware.cs`
 - `backend/src/PharmacyAttendance.Api/Services/CurrentUser.cs`
 - `backend/src/PharmacyAttendance.Api/Controllers/*` (`AuthController.cs`, `MeController.cs`, `AppController.cs`, `BranchesController.cs`, `EmployeesController.cs`)
 - `backend/tests/PharmacyAttendance.Domain.Tests/ResultTests.cs`
+- `backend/tests/PharmacyAttendance.Api.Tests/TestSupport/*` (`FakeCurrentUser.cs`, `FakeDateTimeProvider.cs`, `TestDbContextFactory.cs`)
+- `backend/tests/PharmacyAttendance.Api.Tests/Features/AuditLog/*` (`AuditLogServiceTests.cs`, `BranchServiceAuditLogTests.cs`, `EmployeeServiceAuditLogTests.cs`)
 
 ### Mobile
 - `apps/mobile/` Flutter scaffold created (`flutter create --org com.pharmacy --project-name pharmacy_attendance --platforms android,ios mobile`)
@@ -87,7 +102,8 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 | Tenant/RBAC hardening | Partial | Global filter + basic policies; no TC-SEC-01 tests yet |
 | Attendance engine (§6) | Not started | P2/M2 |
 | Flutter feature implementation | Not started | Only scaffold/folder structure |
-| Tests | Minimal | 2 domain tests pass; no API/integration tests |
+| Tests | Minimal | 2 domain tests, 6 API unit tests (audit log) pass; no integration/WebApplicationFactory tests on `main` yet |
+| Audit log (FR-AUD-001) | Partial | Entity/service done, wired into branch/employee create + device reset (the actions that exist on `main`); `GET /audit` (FR-AUD-002) and the rest of FR-AUD-001's action list not yet started |
 
 ## 4. Tests Executed and Their Results
 
@@ -98,6 +114,15 @@ Executed on 2026-11-23 from `backend/`:
 | `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, warnings only (transitive vulnerable packages: System.Security.Cryptography.Pkcs/Xml, Newtonsoft.Json) |
 | `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
 | `flutter analyze/test` | **Not run** (mobile not implemented yet) |
+
+Executed on 2026-12-17 from `backend/` (.NET 10 SDK + `dotnet-ef` installed in this sandbox session; no Postgres available):
+
+| Command | Result |
+|---|---|
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors (46 pre-existing NU1902/NU1903 dependency warnings unrelated to this change — see open PR #3) |
+| `dotnet ef migrations add AddAuditLog` | **PASS** — generated `20261217071927_AddAuditLog` (design-time only, no live DB needed) |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `Domain.Tests`: 2/2. `Api.Tests`: 6/6 (new `AuditLogServiceTests`, `BranchServiceAuditLogTests`, `EmployeeServiceAuditLogTests`, EF Core InMemory provider) |
+| `flutter analyze/test` | **Not run** (no Flutter code touched) |
 
 ## 5. Known Bugs and Unresolved Issues
 
@@ -122,7 +147,9 @@ Executed on 2026-11-23 from `backend/`:
 - [ ] Enforce `X-Device-Id` for attendance-role protected endpoints.
 - [ ] Add invite regenerate, employee list/get/edit/deactivate, branch edit/deactivate.
 - [ ] Add `/app/config`, `/me` contract alignment to SRS §10.2/10.3 as needed.
-- [ ] Add audit log entity/service for auth/admin actions.
+- [x] Add audit log entity/service for auth/admin actions — done 2026-12-17, see §1. Follow-ups still open:
+  - [ ] `GET /audit?entity&from&to` read endpoint, owner-only (FR-AUD-002).
+  - [ ] Wire `auditLog.Log(...)` into branch/employee edit/deactivate, invite regenerate, settings changes, session corrections, request decisions once those actions exist (currently mid-flight in other open PRs).
 
 ### P2/M2 (SRS)
 - [ ] Pure attendance engine per §6 with TC-CALC-01..07.
@@ -150,3 +177,5 @@ Executed on 2026-11-23 from `backend/`:
 - Check `AGENTS.md` for commands/conventions and `development_progress.md` for current state.
 - Current approved deviations/defaults: ASP.NET/Hangfire instead of NestJS/BullMQ; Android-first delivery priority; OI-1..14 defaults accepted unless user changes them.
 - There are uncommitted changes in the workspace; review `git status` before starting new work.
+- **Always run `gh api repos/Abdo010101/PharmacyAttendence/pulls?state=open` (or check the Notion "Pharmacy Attendance — Daily Status" page) *before* picking a task, every session, no exceptions.** Several unmerged bot PRs can sit against `main` at once, and `docs/development_progress.md` on `main` only reflects work that has actually been merged — it will not mention a task another open-but-unmerged PR already implemented. Skipping this check has caused duplicate work more than once.
+- Sandboxed sessions may not have the .NET SDK or the `dotnet-ef` tool preinstalled. `apt-get install -y dotnet-sdk-10.0` (Ubuntu 24.04 noble universe) works and matches `net10.0`; `dotnetcli.azureedge.net` (the official dotnet-install.sh mirror) is blocked by the sandbox's network egress policy, so use apt instead. For `dotnet ef`, run `dotnet tool install --global dotnet-ef` once per session (needs `~/.dotnet/tools` on `PATH`) — `migrations add` works without a live Postgres connection; only `database update` needs one.

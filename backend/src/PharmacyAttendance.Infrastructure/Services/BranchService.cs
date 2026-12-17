@@ -8,7 +8,7 @@ using PharmacyAttendance.Infrastructure.Persistence;
 
 namespace PharmacyAttendance.Infrastructure.Services;
 
-public sealed class BranchService(AppDbContext db, ICurrentUser currentUser, IDateTimeProvider clock) : IBranchService
+public sealed class BranchService(AppDbContext db, ICurrentUser currentUser, IDateTimeProvider clock, IAuditLogService auditLog) : IBranchService
 {
     public async Task<Result<BranchDto>> CreateAsync(CreateBranchRequest request, CancellationToken ct)
     {
@@ -36,6 +36,7 @@ public sealed class BranchService(AppDbContext db, ICurrentUser currentUser, IDa
         };
 
         db.Branches.Add(branch);
+        auditLog.Log("Branch", branch.Id, "BranchCreated", before: null, after: ToDto(branch)); // FR-AUD-001
         await db.SaveChangesAsync(ct);
         return Result.Success(ToDto(branch));
     }
