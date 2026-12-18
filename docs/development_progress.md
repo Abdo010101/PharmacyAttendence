@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-18 (session end)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -34,6 +34,14 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added JWT RS256 service, Argon2id password hashing, Serilog, Swagger, Hangfire.PostgreSql wiring, health check, exception middleware with SRS-style error shape.
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
+
+### P1/M1 — `X-Device-Id` enforcement for attendance roles (2026-12-18, completed)
+- SRS §10.1: "Auth: `Authorization: Bearer <access_token>`, plus header `X-Device-Id` for attendance roles" — an Employee/Manager request must send `X-Device-Id` matching the token's `device_id` claim (the device bound at login/activation per BR-15), or it's rejected as `DEVICE_NOT_BOUND` (403, Appendix A/line 826).
+- Implemented as an ASP.NET Core authorization requirement attached to the existing `AttendanceRole` policy (`Program.cs`), so it applies automatically to any endpoint that uses that policy — none exist yet (no attendance endpoints until P2/M2), so this is infrastructure ready for when `POST /attendance/events` etc. land, not yet exercised by a real request in this repo.
+  - `Api/Authorization/DeviceBoundRequirement.cs` — marker requirement.
+  - `Api/Authorization/DeviceBoundAuthorizationHandler.cs` — compares the `X-Device-Id` header to the `device_id` claim; leaves the requirement pending (not an explicit `Fail()`) on mismatch so the failure is attributable in the result handler and other requirements (e.g. role checks) still evaluate independently.
+  - `Api/Authorization/SrsAuthorizationMiddlewareResultHandler.cs` — custom `IAuthorizationMiddlewareResultHandler`; when the failure is specifically the device-bound requirement, writes the SRS error shape `{error:{code:"DEVICE_NOT_BOUND",...}}` with 403; every other authorization outcome (role failures, auth challenges) falls through unchanged to the framework's default `AuthorizationMiddlewareResultHandler`.
+- Tests (`Authorization/DeviceBoundAuthorizationHandlerTests.cs`, `Authorization/SrsAuthorizationMiddlewareResultHandlerTests.cs`) cover: header matches claim → succeeds; header missing/mismatched/claim absent → fails; a device-bound failure produces the `DEVICE_NOT_BOUND` body; a non-device (role) failure is left to the default handler untouched.
 
 ## 2. Files Created or Modified
 
@@ -70,6 +78,14 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - `backend/src/PharmacyAttendance.Api/Controllers/*` (`AuthController.cs`, `MeController.cs`, `AppController.cs`, `BranchesController.cs`, `EmployeesController.cs`)
 - `backend/tests/PharmacyAttendance.Domain.Tests/ResultTests.cs`
 
+### Backend (2026-12-18 session)
+- `backend/src/PharmacyAttendance.Api/Authorization/DeviceBoundRequirement.cs`
+- `backend/src/PharmacyAttendance.Api/Authorization/DeviceBoundAuthorizationHandler.cs`
+- `backend/src/PharmacyAttendance.Api/Authorization/SrsAuthorizationMiddlewareResultHandler.cs`
+- `backend/src/PharmacyAttendance.Api/Program.cs` (register the handler/result handler; `AttendanceRole` policy now requires `DeviceBoundRequirement`)
+- `backend/tests/PharmacyAttendance.Api.Tests/Authorization/DeviceBoundAuthorizationHandlerTests.cs`
+- `backend/tests/PharmacyAttendance.Api.Tests/Authorization/SrsAuthorizationMiddlewareResultHandlerTests.cs`
+
 ### Mobile
 - `apps/mobile/` Flutter scaffold created (`flutter create --org com.pharmacy --project-name pharmacy_attendance --platforms android,ios mobile`)
 - Clean-arch folders created: `apps/mobile/lib/{core,data,domain,features,l10n}` and `apps/mobile/test/{core,features}`
@@ -85,6 +101,7 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 | Branch/employee basics | Partial | Create/list branch, create employee+invite, reset device implemented |
 | EF migration | Created, not applied | InitialCreate generated; no local DB verified in this session |
 | Tenant/RBAC hardening | Partial | Global filter + basic policies; no TC-SEC-01 tests yet |
+| `X-Device-Id` enforcement | Done (infra only) | `AttendanceRole` policy enforces it; no endpoint uses that policy yet (no attendance endpoints until P2/M2) |
 | Attendance engine (§6) | Not started | P2/M2 |
 | Flutter feature implementation | Not started | Only scaffold/folder structure |
 | Tests | Minimal | 2 domain tests pass; no API/integration tests |
@@ -99,11 +116,19 @@ Executed on 2026-11-23 from `backend/`:
 | `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
 | `flutter analyze/test` | **Not run** (mobile not implemented yet) |
 
+Executed on 2026-12-18 from `backend/` (`dotnet-sdk-10.0` installed via `apt-get` — no .NET SDK was preinstalled in this sandbox):
+
+| Command | Result |
+|---|---|
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, same pre-existing transitive-dependency warnings only |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed. `PharmacyAttendance.Api.Tests`: 6 passed, 0 failed, 0 skipped (new `Authorization/*` tests). |
+| `flutter analyze/test` | **Not run** (no Flutter code touched) |
+
 ## 5. Known Bugs and Unresolved Issues
 
 - **No DB applied/verified:** migration exists but was not applied to a live PostgreSQL instance.
 - **Tenant filter caveat:** global query filter uses `ICurrentUser.OrganizationId`; services still must explicitly scope by org and handle unauthenticated/system contexts carefully.
-- **Auth hardening incomplete:** no rate limiting (NFR-SEC-006), no `X-Device-Id` enforcement middleware, no full device-binding semantics for all attendance endpoints.
+- **Auth hardening incomplete:** no rate limiting (NFR-SEC-006 — open PR #5 on GitHub adds this, unmerged as of this session). `X-Device-Id` enforcement now exists (2026-12-18) on the `AttendanceRole` policy, but no endpoint uses that policy yet since no attendance/check-in endpoints exist (P2/M2 not started) — so it's untested against a real request end-to-end, only at the unit level.
 - **JWT dev key ephemeral:** if `Jwt:RsaPrivateKeyPem` not configured, RSA key is generated in memory; tokens invalid after restart. Configure persistent key before real environments.
 - **No RBAC/tenant integration tests:** TC-SEC-01 not implemented.
 - **Api.Tests empty:** no integration tests yet.
@@ -117,12 +142,14 @@ Executed on 2026-11-23 from `backend/`:
 ### Immediate P1/M1
 - [ ] Apply InitialCreate migration to local Postgres and smoke-test auth endpoints.
 - [ ] Add integration tests (WebApplicationFactory + test DB) for register/login/refresh/activate/tenant isolation.
-- [ ] Implement TC-SEC-01-style RBAC/tenant tests.
-- [ ] Add rate limiting for login/activate/events (NFR-SEC-006).
-- [ ] Enforce `X-Device-Id` for attendance-role protected endpoints.
-- [ ] Add invite regenerate, employee list/get/edit/deactivate, branch edit/deactivate.
+- [ ] Implement TC-SEC-01-style RBAC/tenant tests. **Check open GitHub PRs before starting — as of 2026-12-18 this already has two open, unmerged attempts (see note in §8).**
+- [ ] Add rate limiting for login/activate/events (NFR-SEC-006). **Open PR on GitHub as of 2026-12-18 — check before redoing.**
+- [x] ~~Enforce `X-Device-Id` for attendance-role protected endpoints.~~ Done 2026-12-18 (see §1) — infrastructure only, no attendance endpoint exists yet to actually exercise it against a real request.
+- [ ] Add invite regenerate, weekly schedule (FR-EMP-004). **Employee/branch list/get/edit/deactivate has an open PR on GitHub as of 2026-12-18 — check before redoing.**
 - [ ] Add `/app/config`, `/me` contract alignment to SRS §10.2/10.3 as needed.
-- [ ] Add audit log entity/service for auth/admin actions.
+- [ ] Add audit log entity/service for auth/admin actions. **Open PR on GitHub as of 2026-12-18 — check before redoing.**
+- [ ] `GET /audit` endpoint (FR-AUD-002), once the audit log PR above is merged.
+- [ ] Wire `X-Device-Id`'s `AttendanceRole` policy (added 2026-12-18) into real endpoints once P2 attendance events exist, and add an end-to-end test that actually hits a policy-protected route with/without the header.
 
 ### P2/M2 (SRS)
 - [ ] Pure attendance engine per §6 with TC-CALC-01..07.
@@ -150,3 +177,6 @@ Executed on 2026-11-23 from `backend/`:
 - Check `AGENTS.md` for commands/conventions and `development_progress.md` for current state.
 - Current approved deviations/defaults: ASP.NET/Hangfire instead of NestJS/BullMQ; Android-first delivery priority; OI-1..14 defaults accepted unless user changes them.
 - There are uncommitted changes in the workspace; review `git status` before starting new work.
+- **Before picking a task, always run `gh api repos/Abdo010101/PharmacyAttendence/pulls?state=open` (or the equivalent) first, as a separate explicit step — not just by reading this file's prose.** This file only reflects what's merged into `main`; it does NOT reflect work in-flight on other open, unmerged branches/PRs. On 2026-12-18 this session nearly duplicated TC-SEC-01 RBAC/tenant tests (already covered by two open PRs) by picking a task from this file's "Pending" list without checking GitHub first — caught only via the project's Notion status page, which both logs this exact mistake recurring across 2026-12-14 through 2026-12-17 and happened to be read as a required step of this session's own task prompt. This file's Pending list is edited by every bot session on its own branch and only reflects reality once that branch merges, so treat it as a *starting point*, then verify against open PRs before committing to a task.
+- As of 2026-12-18, open unmerged PRs include: TC-SEC-01 RBAC/tenant tests (two competing implementations), vulnerable-dependency remediation, login/activate rate limiting, employee/branch list/get/edit/deactivate, and an audit log entity/service. Check `gh api .../pulls?state=open` for the current list rather than trusting this bullet as it ages.
+- This sandbox has no .NET SDK preinstalled; `apt-get install -y dotnet-sdk-10.0` works (Ubuntu 24.04's own apt feed carries .NET 10) and is faster/more reliable than Microsoft's `dotnet-install.sh`, whose CDN hosts (`builds.dotnet.microsoft.com` etc.) are blocked by this environment's egress policy.

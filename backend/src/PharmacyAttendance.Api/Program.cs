@@ -1,5 +1,8 @@
 using Hangfire;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Policy;
+using PharmacyAttendance.Api.Authorization;
 using PharmacyAttendance.Api.Middleware;
 using PharmacyAttendance.Application;
 using PharmacyAttendance.Application.Common.Interfaces;
@@ -26,8 +29,10 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("OwnerOnly", p => p.RequireRole("Owner"));
     options.AddPolicy("ManagerOrOwner", p => p.RequireRole("Owner", "Manager"));
-    options.AddPolicy("AttendanceRole", p => p.RequireRole("Employee", "Manager"));
+    options.AddPolicy("AttendanceRole", p => p.RequireRole("Employee", "Manager").AddRequirements(new DeviceBoundRequirement()));
 });
+builder.Services.AddSingleton<IAuthorizationHandler, DeviceBoundAuthorizationHandler>();
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, SrsAuthorizationMiddlewareResultHandler>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, PharmacyAttendance.Api.Services.CurrentUser>();
 builder.Services.AddControllers();
