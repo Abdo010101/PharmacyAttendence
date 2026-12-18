@@ -27,6 +27,14 @@ public sealed class BranchesController(IBranchService branchService) : Controlle
         return FromResult(result);
     }
 
+    [HttpGet("{id:guid}")]
+    [Authorize(Policy = "ManagerOrOwner")]
+    public async Task<IActionResult> GetById(Guid id, CancellationToken ct)
+    {
+        var result = await branchService.GetByIdAsync(id, ct);
+        return FromResult(result);
+    }
+
     private IActionResult FromResult<T>(Result<T> result, bool created = false)
     {
         if (result.IsSuccess)

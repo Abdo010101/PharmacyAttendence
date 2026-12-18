@@ -53,5 +53,19 @@ public sealed class BranchService(AppDbContext db, ICurrentUser currentUser, IDa
         return Result.Success<IReadOnlyList<BranchDto>>(items);
     }
 
+    public async Task<Result<BranchDto>> GetByIdAsync(Guid id, CancellationToken ct)
+    {
+        if (currentUser.OrganizationId is null)
+            return Result.Failure<BranchDto>(new Error("FORBIDDEN", "مش مسموحلك تعمل ده."));
+
+        // NFR-SEC-003 / DI-3: tenant query filter already scopes by OrganizationId; a branch
+        // belonging to another org simply does not exist in this query, yielding 404 (TC-SEC-01).
+        var branch = await db.Branches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (branch is null)
+            return Result.Failure<BranchDto>(new Error("NOT_FOUND", "مش لاقيين البيانات دي."));
+
+        return Result.Success(ToDto(branch));
+    }
+
     private static BranchDto ToDto(Branch b) => new(b.Id, b.Name, b.Address, b.Lat, b.Lng, b.RadiusM, b.Status.ToString());
 }
