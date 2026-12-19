@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-19 (session end)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -34,6 +34,17 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added JWT RS256 service, Argon2id password hashing, Serilog, Swagger, Hangfire.PostgreSql wiring, health check, exception middleware with SRS-style error shape.
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
+
+### P2/M2 — Attendance engine core (completed, 2026-12-19)
+- Implemented the normative attendance engine from SRS §6 as a pure, I/O-free module in `PharmacyAttendance.Domain/AttendanceEngine/`, per the repo layout's "pure engine" note and the plan's §6/M2 step:
+  - `GeoCalculator.HaversineMeters` — §6.1 distance.
+  - `FixClassifier.Classify` — §6.2 fix classification (IGNORED_MOCK / IGNORED_LOW_ACCURACY / INSIDE / OUTSIDE / BUFFER), built directly against the existing `Branch`/`OrganizationSettings` entities (BR-1..BR-3) rather than new parallel config types.
+  - `AttendanceEngine.Recompute` — §6.4 interval derivation state machine (ACTIVE_INSIDE / EXIT_PENDING / OUTSIDE), including BLIP logging (FR-ATT-005 AC1), backdated pause (BR-5), auto-resume (BR-6), and splitting OUTSIDE spans against approved EXIT request windows into `OutsidePermitted`/`OutsideUnpermitted` (BR-7).
+  - `AttendanceEngine.ComputeTotals` — §6.5 totals/violations formula.
+  - `AttendanceEngine.SessionLocalDate` — BR-12 (session belongs to the check-in's local date, even overnight).
+- **Resolved spec ambiguity (documented in code):** §6.4's pseudocode comment "the outside tail after the exit is dropped" cites FR-ATT-007 (manual check-out), but §6.8 Example #6 (auto-checkout) requires that elapsed outside time still count toward violations. Implemented so manual `CHECK_OUT` from `OUTSIDE` drops the tail per FR-ATT-007 AC2 (no violation), while `AUTO_CHECKOUT_OUTSIDE`/`AUTO_CLOSED_MAX` from `OUTSIDE` still record that span for violation accounting — this satisfies every row of the §6.8 worked-example table simultaneously (see `AttendanceEngine.cs` comments and `AttendanceEngineRecomputeTests.TcCalc06_...`).
+- **Explicitly out of scope this session** (not needed for a pure, I/O-free engine and left for later P2 work): §6.6 offline/time-reconstruction (needs device/API infra), §6.3 event types that don't affect interval derivation (`HEARTBEAT`, `PERMISSION_CHANGED`, `MOCK_DETECTED` as a stream event — `ComputeTotals` instead takes a raw mock-detected count), attendance events/check-in/out API endpoints, and the Hangfire jobs (exit-confirm, auto-checkout, max-session) that would call this engine. These remain in §6 Pending Tasks.
+- Unit tests automate all seven §6.8 worked examples as `TcCalc01`..`TcCalc07`, plus `FixClassifier`/`GeoCalculator` coverage.
 
 ## 2. Files Created or Modified
 
@@ -69,6 +80,8 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - `backend/src/PharmacyAttendance.Api/Services/CurrentUser.cs`
 - `backend/src/PharmacyAttendance.Api/Controllers/*` (`AuthController.cs`, `MeController.cs`, `AppController.cs`, `BranchesController.cs`, `EmployeesController.cs`)
 - `backend/tests/PharmacyAttendance.Domain.Tests/ResultTests.cs`
+- `backend/src/PharmacyAttendance.Domain/AttendanceEngine/*` (`GeoCalculator.cs`, `LocationFix.cs`, `FixClassification.cs`, `FixClassifier.cs`, `AttendanceEventType.cs`, `AttendanceEvent.cs`, `ApprovedExitWindow.cs`, `AttendanceIntervalType.cs`, `AttendanceInterval.cs`, `AttendanceRecomputeResult.cs`, `AttendanceTotals.cs`, `AttendanceEngine.cs`)
+- `backend/tests/PharmacyAttendance.Domain.Tests/AttendanceEngine/*` (`GeoCalculatorTests.cs`, `FixClassifierTests.cs`, `AttendanceEngineRecomputeTests.cs`)
 
 ### Mobile
 - `apps/mobile/` Flutter scaffold created (`flutter create --org com.pharmacy --project-name pharmacy_attendance --platforms android,ios mobile`)
@@ -85,9 +98,9 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 | Branch/employee basics | Partial | Create/list branch, create employee+invite, reset device implemented |
 | EF migration | Created, not applied | InitialCreate generated; no local DB verified in this session |
 | Tenant/RBAC hardening | Partial | Global filter + basic policies; no TC-SEC-01 tests yet |
-| Attendance engine (§6) | Not started | P2/M2 |
+| Attendance engine (§6) | Partial | Core pure engine (distance, fix classification, interval derivation, totals) done with TC-CALC-01..07; events/endpoints/Hangfire jobs not started |
 | Flutter feature implementation | Not started | Only scaffold/folder structure |
-| Tests | Minimal | 2 domain tests pass; no API/integration tests |
+| Tests | Minimal | 16 domain tests pass (2 pre-existing + 14 attendance-engine); no API/integration tests |
 
 ## 4. Tests Executed and Their Results
 
@@ -98,6 +111,14 @@ Executed on 2026-11-23 from `backend/`:
 | `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, warnings only (transitive vulnerable packages: System.Security.Cryptography.Pkcs/Xml, Newtonsoft.Json) |
 | `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
 | `flutter analyze/test` | **Not run** (mobile not implemented yet) |
+
+Executed on 2026-12-19 from `backend/` (after installing `dotnet-sdk-10.0` via apt in this sandbox — see §8 note):
+
+| Command | Result |
+|---|---|
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, warnings only (same pre-existing 46 transitive-package warnings, unrelated to this change — see "Vulnerable transitive packages" below) |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 16 passed (2 pre-existing `ResultTests` + 14 new: `GeoCalculatorTests` x2, `FixClassifierTests` x5, `AttendanceEngineRecomputeTests` x7 = `TcCalc01`..`TcCalc07`), 0 failed. `PharmacyAttendance.Api.Tests`: no tests discovered (pre-existing, unrelated). |
+| `flutter analyze/test` | **Not run** (no Flutter files touched) |
 
 ## 5. Known Bugs and Unresolved Issues
 
@@ -125,9 +146,11 @@ Executed on 2026-11-23 from `backend/`:
 - [ ] Add audit log entity/service for auth/admin actions.
 
 ### P2/M2 (SRS)
-- [ ] Pure attendance engine per §6 with TC-CALC-01..07.
-- [ ] Attendance events/check-in/out endpoints, idempotency, time reconstruction.
+- [x] Pure attendance engine per §6 with TC-CALC-01..07. — Completed 2026-12-19, see §1.
+- [ ] Attendance events/check-in/out endpoints, idempotency, time reconstruction (§6.6).
+- [ ] Wire `AttendanceEngine.Recompute`/`ComputeTotals` into a persisted `AttendanceSession`/`AttendanceEvent` EF model + service.
 - [ ] Hangfire jobs: exit-confirm, auto-checkout, max-session, request-expiry.
+- [ ] `HEARTBEAT`/`PERMISSION_CHANGED`/tracking-status handling (§6.7), `NO_SIGNAL` overlay.
 
 ### Flutter
 - [ ] Add dependencies (Riverpod, go_router, dio, drift, flutter_secure_storage, localization, etc.).
@@ -150,3 +173,5 @@ Executed on 2026-11-23 from `backend/`:
 - Check `AGENTS.md` for commands/conventions and `development_progress.md` for current state.
 - Current approved deviations/defaults: ASP.NET/Hangfire instead of NestJS/BullMQ; Android-first delivery priority; OI-1..14 defaults accepted unless user changes them.
 - There are uncommitted changes in the workspace; review `git status` before starting new work.
+- **Before picking a task, always run `gh api repos/Abdo010101/PharmacyAttendence/pulls?state=open` as a discrete step** (not just reading this file's prose) — there is a history of daily sessions skipping this, re-implementing work an already-open unmerged PR covers, and having to close their own duplicate PR afterward. Check the actual open PR list and diffs, not just this file, since `main` only reflects what has actually been merged (nothing has been merged as of 2026-12-19 — every prior day's PR is still open on `main`, so this file can lag what's in flight).
+- **Sandbox note (2026-12-19):** the `.NET SDK` is not preinstalled in the automated daily sandbox; `dotnet-sdk-10.0` was installed via `apt-get install -y dotnet-sdk-10.0` (Ubuntu noble package, no external download needed — the agent network proxy blocks `dotnetcli.azureedge.net`/`dot.net`/Microsoft CDN hosts). Future sessions likely need to repeat this if the sandbox is reset. Flutter SDK is likewise not preinstalled.
