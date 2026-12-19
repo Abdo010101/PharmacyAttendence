@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-19 (session end)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -34,6 +34,10 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added JWT RS256 service, Argon2id password hashing, Serilog, Swagger, Hangfire.PostgreSql wiring, health check, exception middleware with SRS-style error shape.
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
+
+### P1/M1 — Dependency hardening (completed, 2026-12-19)
+- Remediated the vulnerable transitive NuGet packages flagged by `dotnet build`/`dotnet list package --vulnerable` (NFR-SEC hardening, tracked in §5 "Known Bugs"): `Microsoft.Bcl.Cryptography` 10.0.2 (GHSA-jhxf-6qff-p2jg), `System.Security.Cryptography.Pkcs` 9.0.0 (GHSA-846f-f764-76mx, GHSA-2fmv-rv2c-59x7), `System.Security.Cryptography.Xml` 9.0.0 (10 High advisories), and `System.Text.Json` 11.0.0 (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89). These were transitive dependencies pulled in by `Microsoft.IdentityModel.Tokens`/`System.IdentityModel.Tokens.Jwt` 8.23.0 and the EF Core/Npgsql/JwtBearer stack; no newer release of those packages removes the vulnerable transitive versions, so each affected project now pins the patched `11.0.1` releases directly via `PackageReference`.
+- No functional/API behavior changed; this is a dependency-graph-only fix.
 
 ## 2. Files Created or Modified
 
@@ -99,6 +103,15 @@ Executed on 2026-11-23 from `backend/`:
 | `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
 | `flutter analyze/test` | **Not run** (mobile not implemented yet) |
 
+Executed on 2026-12-19 from `backend/` (after installing `dotnet-sdk-10.0` via apt in this sandbox, since no SDK was preinstalled):
+
+| Command | Result |
+|---|---|
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, **0 warnings** (previously 46 NuGet vulnerability warnings; now clean) |
+| `dotnet list PharmacyAttendance.slnx package --vulnerable --include-transitive` | **PASS** — no vulnerable packages reported for any project |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered (unchanged, pre-existing gap). |
+| `flutter analyze/test` | **Not run** (no Flutter files touched; Flutter SDK not installed in this sandbox) |
+
 ## 5. Known Bugs and Unresolved Issues
 
 - **No DB applied/verified:** migration exists but was not applied to a live PostgreSQL instance.
@@ -107,7 +120,7 @@ Executed on 2026-11-23 from `backend/`:
 - **JWT dev key ephemeral:** if `Jwt:RsaPrivateKeyPem` not configured, RSA key is generated in memory; tokens invalid after restart. Configure persistent key before real environments.
 - **No RBAC/tenant integration tests:** TC-SEC-01 not implemented.
 - **Api.Tests empty:** no integration tests yet.
-- **Vulnerable transitive packages:** warnings for `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `Newtonsoft.Json`; remediate during hardening.
+- ~~**Vulnerable transitive packages:** warnings for `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `Newtonsoft.Json`; remediate during hardening.~~ **Resolved 2026-12-19** — see §1 "Dependency hardening".
 - **Mobile default template:** `apps/mobile/lib/main.dart` still Flutter counter app; SRS mobile features not started.
 - **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate, no branch edit/deactivate, no manager-branch scope checks beyond basic role check.
 - **No OpenAPI security scheme polish:** Swagger works but auth header/device header documentation not finalized.
@@ -150,3 +163,4 @@ Executed on 2026-11-23 from `backend/`:
 - Check `AGENTS.md` for commands/conventions and `development_progress.md` for current state.
 - Current approved deviations/defaults: ASP.NET/Hangfire instead of NestJS/BullMQ; Android-first delivery priority; OI-1..14 defaults accepted unless user changes them.
 - There are uncommitted changes in the workspace; review `git status` before starting new work.
+- **Sandbox note (2026-12-19):** the `.NET SDK` is not preinstalled in the automated daily sandbox; `dotnet-sdk-10.0` was installed via `apt-get install -y dotnet-sdk-10.0` (Ubuntu noble package, no external download needed — the agent network proxy blocks `dotnetcli.azureedge.net`/`dot.net`). Future sessions may need to repeat this if the sandbox is reset. Flutter SDK is likewise not preinstalled; mobile tasks requiring `flutter analyze`/`flutter test` are not feasible until that's addressed.
