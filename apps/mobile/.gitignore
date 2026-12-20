@@ -33,6 +33,11 @@ migrate_working_dir/
 /build/
 /coverage/
 
+# Generated code (flutter gen-l10n, build_runner/drift_dev) — regenerated from
+# lib/l10n/*.arb and *.dart source respectively, not hand-edited.
+lib/l10n/app_localizations*.dart
+**/*.g.dart
+
 # Symbolication related
 app.*.symbols
 

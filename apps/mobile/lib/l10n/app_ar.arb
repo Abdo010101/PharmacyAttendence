@@ -1,0 +1,7 @@
+{
+  "@@locale": "ar",
+  "appTitle": "حضور الصيدلية",
+  "@appTitle": {
+    "description": "App title shown on the home screen and in the OS task switcher."
+  }
+}
