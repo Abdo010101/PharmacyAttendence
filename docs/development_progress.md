@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-20 (session end)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -34,6 +34,11 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added JWT RS256 service, Argon2id password hashing, Serilog, Swagger, Hangfire.PostgreSql wiring, health check, exception middleware with SRS-style error shape.
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
+
+### P1/M1 — Branch CRUD completion (2026-12-20)
+- Implemented **FR-BRN-002** (edit / deactivate branch): `IBranchService.GetByIdAsync`, `UpdateAsync`, `DeactivateAsync` in `BranchService`, with tenant-scoped lookups (org-filtered `NOT_FOUND` for cross-org access) and the same name/radius validation as create.
+- Wired new endpoints per SRS §10.2 route table: `GET /api/v1/branches/{id}`, `PATCH /api/v1/branches/{id}`, `POST /api/v1/branches/{id}/deactivate`, all `OwnerOnly` (`BranchesController`).
+- Added `PharmacyAttendance.Api.Tests` unit-test coverage for `BranchService` using EF Core's InMemory provider (`Microsoft.EntityFrameworkCore.InMemory`), including a tenant-isolation test asserting a branch in another organization returns `NOT_FOUND` rather than leaking across orgs. Added `TestCurrentUser`/`TestDateTimeProvider` test doubles for `ICurrentUser`/`IDateTimeProvider`.
 
 ## 2. Files Created or Modified
 
@@ -70,6 +75,14 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - `backend/src/PharmacyAttendance.Api/Controllers/*` (`AuthController.cs`, `MeController.cs`, `AppController.cs`, `BranchesController.cs`, `EmployeesController.cs`)
 - `backend/tests/PharmacyAttendance.Domain.Tests/ResultTests.cs`
 
+### Backend (2026-12-20 session)
+- `backend/src/PharmacyAttendance.Application/Common/Interfaces/IBranchService.cs` (added `GetByIdAsync`/`UpdateAsync`/`DeactivateAsync`)
+- `backend/src/PharmacyAttendance.Infrastructure/Services/BranchService.cs` (implemented the above, FR-BRN-002)
+- `backend/src/PharmacyAttendance.Api/Controllers/BranchesController.cs` (added `GET/PATCH /branches/{id}`, `POST /branches/{id}/deactivate`)
+- `backend/tests/PharmacyAttendance.Api.Tests/PharmacyAttendance.Api.Tests.csproj` (added `Microsoft.EntityFrameworkCore.InMemory` test dependency)
+- `backend/tests/PharmacyAttendance.Api.Tests/BranchServiceTests.cs` (new — 9 tests)
+- `backend/tests/PharmacyAttendance.Api.Tests/TestSupport/TestCurrentUser.cs`, `TestDateTimeProvider.cs` (new test doubles)
+
 ### Mobile
 - `apps/mobile/` Flutter scaffold created (`flutter create --org com.pharmacy --project-name pharmacy_attendance --platforms android,ios mobile`)
 - Clean-arch folders created: `apps/mobile/lib/{core,data,domain,features,l10n}` and `apps/mobile/test/{core,features}`
@@ -82,22 +95,24 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 | Repo bootstrap | Done | Monorepo, SRS, README, AGENTS, progress file present |
 | Backend clean-arch skeleton | Done | Builds with 0 errors |
 | P1 auth/org foundation | Partial | Register/login/refresh/activate/logout, /me, /app/config implemented |
-| Branch/employee basics | Partial | Create/list branch, create employee+invite, reset device implemented |
+| Branch/employee basics | Partial | Branch CRUD (create/list/get/edit/deactivate) done; employee create+invite, reset device implemented; employee list/get/edit/deactivate still pending |
 | EF migration | Created, not applied | InitialCreate generated; no local DB verified in this session |
-| Tenant/RBAC hardening | Partial | Global filter + basic policies; no TC-SEC-01 tests yet |
+| Tenant/RBAC hardening | Partial | Global filter + basic policies; branch service has tenant-isolation unit tests; TC-SEC-01 (full RBAC/tenant integration suite) still not implemented |
 | Attendance engine (§6) | Not started | P2/M2 |
 | Flutter feature implementation | Not started | Only scaffold/folder structure |
-| Tests | Minimal | 2 domain tests pass; no API/integration tests |
+| Tests | Partial | 2 domain tests + 9 `BranchService` unit tests (EF InMemory) pass; no WebApplicationFactory-style HTTP integration tests yet |
 
 ## 4. Tests Executed and Their Results
 
-Executed on 2026-11-23 from `backend/`:
+Executed on 2026-12-20 from `backend/` (.NET 10 SDK installed in-session via `apt-get install dotnet-sdk-10.0`):
 
 | Command | Result |
 |---|---|
-| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, warnings only (transitive vulnerable packages: System.Security.Cryptography.Pkcs/Xml, Newtonsoft.Json) |
-| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
-| `flutter analyze/test` | **Not run** (mobile not implemented yet) |
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, warnings only (transitive vulnerable packages: System.Security.Cryptography.Pkcs/Xml, System.Text.Json/Microsoft.Bcl.Cryptography — unchanged, still pending remediation) |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed. `PharmacyAttendance.Api.Tests`: 9 passed (new `BranchServiceTests`), 0 failed, 0 skipped. |
+| `flutter analyze/test` | **Not run** (no Flutter/Dart code touched this session) |
+
+Previously executed on 2026-11-23 (see git history for prior results: build pass, 2 domain tests pass, Api.Tests had no tests discovered).
 
 ## 5. Known Bugs and Unresolved Issues
 
@@ -105,11 +120,11 @@ Executed on 2026-11-23 from `backend/`:
 - **Tenant filter caveat:** global query filter uses `ICurrentUser.OrganizationId`; services still must explicitly scope by org and handle unauthenticated/system contexts carefully.
 - **Auth hardening incomplete:** no rate limiting (NFR-SEC-006), no `X-Device-Id` enforcement middleware, no full device-binding semantics for all attendance endpoints.
 - **JWT dev key ephemeral:** if `Jwt:RsaPrivateKeyPem` not configured, RSA key is generated in memory; tokens invalid after restart. Configure persistent key before real environments.
-- **No RBAC/tenant integration tests:** TC-SEC-01 not implemented.
-- **Api.Tests empty:** no integration tests yet.
+- **No RBAC/tenant integration tests:** TC-SEC-01 (full HTTP-level RBAC/tenant isolation suite) not implemented; `BranchService` now has tenant-isolation unit tests but this doesn't cover the controller/auth-policy layer end-to-end.
+- **Api.Tests was empty, now has service-level unit tests:** `BranchServiceTests` added (EF InMemory provider); still no `WebApplicationFactory`-based HTTP integration tests.
 - **Vulnerable transitive packages:** warnings for `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `Newtonsoft.Json`; remediate during hardening.
 - **Mobile default template:** `apps/mobile/lib/main.dart` still Flutter counter app; SRS mobile features not started.
-- **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate, no branch edit/deactivate, no manager-branch scope checks beyond basic role check.
+- **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate, no manager-branch scope checks beyond basic role check. (Branch edit/deactivate is now done — see Completed Tasks.)
 - **No OpenAPI security scheme polish:** Swagger works but auth header/device header documentation not finalized.
 
 ## 6. Pending Tasks
@@ -117,12 +132,13 @@ Executed on 2026-11-23 from `backend/`:
 ### Immediate P1/M1
 - [ ] Apply InitialCreate migration to local Postgres and smoke-test auth endpoints.
 - [ ] Add integration tests (WebApplicationFactory + test DB) for register/login/refresh/activate/tenant isolation.
-- [ ] Implement TC-SEC-01-style RBAC/tenant tests.
+- [ ] Implement TC-SEC-01-style RBAC/tenant tests (HTTP-level, across all controllers — broader than the `BranchService`-only tenant tests added 2026-12-20).
 - [ ] Add rate limiting for login/activate/events (NFR-SEC-006).
 - [ ] Enforce `X-Device-Id` for attendance-role protected endpoints.
-- [ ] Add invite regenerate, employee list/get/edit/deactivate, branch edit/deactivate.
+- [ ] Add invite regenerate, employee list/get/edit/deactivate. ~~branch edit/deactivate~~ (done 2026-12-20, see Completed Tasks).
 - [ ] Add `/app/config`, `/me` contract alignment to SRS §10.2/10.3 as needed.
 - [ ] Add audit log entity/service for auth/admin actions.
+- [ ] Remediate vulnerable transitive package warnings (`System.Security.Cryptography.Pkcs`/`.Xml`, `System.Text.Json`/`Microsoft.Bcl.Cryptography`).
 
 ### P2/M2 (SRS)
 - [ ] Pure attendance engine per §6 with TC-CALC-01..07.
@@ -150,3 +166,5 @@ Executed on 2026-11-23 from `backend/`:
 - Check `AGENTS.md` for commands/conventions and `development_progress.md` for current state.
 - Current approved deviations/defaults: ASP.NET/Hangfire instead of NestJS/BullMQ; Android-first delivery priority; OI-1..14 defaults accepted unless user changes them.
 - There are uncommitted changes in the workspace; review `git status` before starting new work.
+- Sandboxed sessions may not have the .NET SDK preinstalled; `dotnet-sdk-10.0` is installable via `apt-get install -y dotnet-sdk-10.0` (Ubuntu 24.04 universe/updates repo) if `dotnet` is missing.
+- Next recommended task: employee list/get/edit/deactivate (FR-EMP-002/003), following the same pattern just used for branches (service methods + tenant-scoped lookups + EF InMemory unit tests), or TC-SEC-01 HTTP-level RBAC/tenant tests via `WebApplicationFactory`.

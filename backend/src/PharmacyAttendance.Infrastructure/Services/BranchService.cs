@@ -53,5 +53,62 @@ public sealed class BranchService(AppDbContext db, ICurrentUser currentUser, IDa
         return Result.Success<IReadOnlyList<BranchDto>>(items);
     }
 
+    public async Task<Result<BranchDto>> GetByIdAsync(Guid branchId, CancellationToken ct)
+    {
+        if (currentUser.OrganizationId is null)
+            return Result.Failure<BranchDto>(new Error("FORBIDDEN", "مش مسموحلك تعمل ده."));
+
+        var branch = await db.Branches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == branchId, ct);
+        if (branch is null)
+            return Result.Failure<BranchDto>(new Error("NOT_FOUND", "مش لاقيين البيانات دي."));
+
+        return Result.Success(ToDto(branch));
+    }
+
+    public async Task<Result<BranchDto>> UpdateAsync(Guid branchId, UpdateBranchRequest request, CancellationToken ct)
+    {
+        if (currentUser.OrganizationId is null)
+            return Result.Failure<BranchDto>(new Error("FORBIDDEN", "مش مسموحلك تعمل ده."));
+
+        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 60)
+            return Result.Failure<BranchDto>(new Error("VALIDATION_ERROR", "Invalid branch name."));
+
+        if (request.RadiusM < 50 || request.RadiusM > 500)
+            return Result.Failure<BranchDto>(new Error("VALIDATION_ERROR", "Radius must be between 50 and 500."));
+
+        var branch = await db.Branches.FirstOrDefaultAsync(x => x.Id == branchId, ct);
+        if (branch is null)
+            return Result.Failure<BranchDto>(new Error("NOT_FOUND", "مش لاقيين البيانات دي."));
+
+        branch.Name = request.Name.Trim();
+        branch.Address = request.Address?.Trim();
+        branch.Lat = request.Lat;
+        branch.Lng = request.Lng;
+        branch.RadiusM = request.RadiusM;
+        branch.UpdatedAtUtc = clock.UtcNow;
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success(ToDto(branch));
+    }
+
+    public async Task<Result> DeactivateAsync(Guid branchId, CancellationToken ct)
+    {
+        if (currentUser.OrganizationId is null)
+            return Result.Failure(new Error("FORBIDDEN", "مش مسموحلك تعمل ده."));
+
+        var branch = await db.Branches.FirstOrDefaultAsync(x => x.Id == branchId, ct);
+        if (branch is null)
+            return Result.Failure(new Error("NOT_FOUND", "مش لاقيين البيانات دي."));
+
+        if (branch.Status != BranchStatus.Inactive)
+        {
+            branch.Status = BranchStatus.Inactive;
+            branch.UpdatedAtUtc = clock.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
+
+        return Result.Success();
+    }
+
     private static BranchDto ToDto(Branch b) => new(b.Id, b.Name, b.Address, b.Lat, b.Lng, b.RadiusM, b.Status.ToString());
 }
