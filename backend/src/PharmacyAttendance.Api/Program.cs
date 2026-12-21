@@ -1,6 +1,8 @@
 using Hangfire;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.OpenApi;
 using PharmacyAttendance.Api.Middleware;
+using PharmacyAttendance.Api.OpenApi;
 using PharmacyAttendance.Application;
 using PharmacyAttendance.Application.Common.Interfaces;
 using PharmacyAttendance.Infrastructure;
@@ -32,7 +34,22 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, PharmacyAttendance.Api.Services.CurrentUser>();
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo { Title = "Pharmacy Attendance API", Version = "v1" });
+
+    // SRS §10.1 API conventions.
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Description = "JWT access token (docs/SRS.md §10.1): `Authorization: Bearer <access_token>`.",
+        In = ParameterLocation.Header,
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT"
+    });
+    options.OperationFilter<SrsSecurityOperationFilter>();
+});
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 
