@@ -16,9 +16,14 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
 
-        services.AddDbContext<AppDbContext>(options =>
-            options.UseNpgsql(connectionString, npgsql =>
-                npgsql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)));
+        // Test hosts register their own AppDbContext against an in-memory provider
+        // (Database:UseNpgsql=false) to avoid conflicting EF provider registrations.
+        if (configuration.GetValue("Database:UseNpgsql", true))
+        {
+            services.AddDbContext<AppDbContext>(options =>
+                options.UseNpgsql(connectionString, npgsql =>
+                    npgsql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)));
+        }
 
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
@@ -28,13 +33,18 @@ public static class DependencyInjection
         services.AddScoped<IBranchService, BranchService>();
         services.AddScoped<IEmployeeService, EmployeeService>();
 
-        services.AddHangfire(config => config
-            .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
-            .UseSimpleAssemblyNameTypeSerializer()
-            .UseRecommendedSerializerSettings()
-            .UsePostgreSqlStorage(options => options.UseNpgsqlConnection(connectionString)));
+        // Hangfire requires a live PostgreSQL connection at startup to install/verify its schema,
+        // so it is skipped in test hosts (Hangfire:Enabled=false) that swap in an in-memory provider.
+        if (configuration.GetValue("Hangfire:Enabled", true))
+        {
+            services.AddHangfire(config => config
+                .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+                .UseSimpleAssemblyNameTypeSerializer()
+                .UseRecommendedSerializerSettings()
+                .UsePostgreSqlStorage(options => options.UseNpgsqlConnection(connectionString)));
 
-        services.AddHangfireServer();
+            services.AddHangfireServer();
+        }
 
         return services;
     }
