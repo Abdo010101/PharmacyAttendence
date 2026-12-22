@@ -25,6 +25,13 @@ public sealed class EmployeesController(IEmployeeService employeeService) : Cont
         return result.IsSuccess ? Ok(new { ok = true }) : Error(result.Error);
     }
 
+    [HttpPost("{id:guid}/invite")]
+    public async Task<IActionResult> RegenerateInvite(Guid id, CancellationToken ct)
+    {
+        var result = await employeeService.RegenerateInviteAsync(id, ct);
+        return FromResult(result);
+    }
+
     private IActionResult FromResult<T>(Result<T> result, bool created = false)
     {
         if (result.IsSuccess)
