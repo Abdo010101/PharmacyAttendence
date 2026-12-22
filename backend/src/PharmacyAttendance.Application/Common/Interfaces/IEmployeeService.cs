@@ -7,4 +7,5 @@ public interface IEmployeeService
 {
     Task<Result<InviteCodeResponse>> CreateAsync(CreateEmployeeRequest request, CancellationToken ct);
     Task<Result> ResetDeviceAsync(Guid employeeId, CancellationToken ct);
+    Task<Result<InviteCodeResponse>> RegenerateInviteAsync(Guid employeeId, CancellationToken ct);
 }

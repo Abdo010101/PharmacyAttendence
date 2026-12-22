@@ -93,6 +93,44 @@ public sealed class EmployeeService(AppDbContext db, ICurrentUser currentUser, I
         return Result.Success();
     }
 
+    public async Task<Result<InviteCodeResponse>> RegenerateInviteAsync(Guid employeeId, CancellationToken ct)
+    {
+        if (currentUser.OrganizationId is null)
+            return Result.Failure<InviteCodeResponse>(new Error("FORBIDDEN", "مش مسموحلك تعمل ده."));
+
+        var employee = await db.Users.Include(x => x.EmployeeBranches).FirstOrDefaultAsync(x => x.Id == employeeId, ct);
+        if (employee is null)
+            return Result.Failure<InviteCodeResponse>(new Error("NOT_FOUND", "مش لاقيين البيانات دي."));
+
+        if (employee.Role == UserRole.Owner || employee.Status == UserStatus.Inactive)
+            return Result.Failure<InviteCodeResponse>(new Error("FORBIDDEN", "مش مسموحلك تعمل ده."));
+
+        if (currentUser.Role == UserRole.Manager.ToString())
+        {
+            // A Manager cannot regenerate another Manager's invite (FR-EMP-001 AC2) and
+            // is otherwise limited to employees assigned to their own branches.
+            if (employee.Role == UserRole.Manager || currentUser.UserId is null)
+                return Result.Failure<InviteCodeResponse>(new Error("FORBIDDEN", "مش مسموحلك تعمل ده."));
+
+            var managerBranchIds = await db.EmployeeBranches
+                .Where(x => x.UserId == currentUser.UserId.Value)
+                .Select(x => x.BranchId)
+                .ToListAsync(ct);
+
+            if (!employee.EmployeeBranches.Any(x => managerBranchIds.Contains(x.BranchId)))
+                return Result.Failure<InviteCodeResponse>(new Error("NOT_FOUND", "مش لاقيين البيانات دي."));
+        }
+
+        var now = clock.UtcNow;
+        var inviteCode = GenerateInviteCode();
+        employee.InviteCodeHash = passwordHasher.Hash(inviteCode);
+        employee.InviteExpiresAt = now.AddDays(7);
+        employee.UpdatedAtUtc = now;
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success(new InviteCodeResponse(employee.Id, inviteCode, employee.InviteExpiresAt.Value));
+    }
+
     private static UserRole? ParseRole(string role) =>
         Enum.TryParse<UserRole>(role, true, out var parsed) ? parsed : null;
 
