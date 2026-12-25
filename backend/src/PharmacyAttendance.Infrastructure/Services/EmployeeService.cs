@@ -39,6 +39,19 @@ public sealed class EmployeeService(AppDbContext db, ICurrentUser currentUser, I
         if (validBranchCount != branchIds.Length)
             return Result.Failure<InviteCodeResponse>(new Error("NOT_FOUND", "مش لاقيين البيانات دي."));
 
+        // FR-EMP-001: a Manager is limited to their own branches when assigning an employee.
+        // NFR-SEC-003: Manager gets 403 outside their branches.
+        if (currentUser.Role == UserRole.Manager.ToString())
+        {
+            var managerBranchIds = await db.EmployeeBranches.AsNoTracking()
+                .Where(x => x.UserId == currentUser.UserId!.Value)
+                .Select(x => x.BranchId)
+                .ToListAsync(ct);
+
+            if (branchIds.Any(id => !managerBranchIds.Contains(id)))
+                return Result.Failure<InviteCodeResponse>(new Error("FORBIDDEN", "مش مسموحلك تعمل ده."));
+        }
+
         var now = clock.UtcNow;
         var inviteCode = GenerateInviteCode();
         var user = new User
