@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-25 (session end)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -34,6 +34,11 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added JWT RS256 service, Argon2id password hashing, Serilog, Swagger, Hangfire.PostgreSql wiring, health check, exception middleware with SRS-style error shape.
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
+
+### P1/M1 — Manager-branch-scope fix on `EmployeeService.CreateAsync` (completed 2026-12-25)
+- **Bug fixed:** FR-EMP-001 requires "The Owner (or a Manager, limited to their branches) adds an employee with ... assigned branches"; NFR-SEC-003 requires "Manager gets 403 outside their branches." `EmployeeService.CreateAsync` only validated that requested `branchIds` belonged to the caller's *organization*, not to the calling Manager's own assigned branches — a Manager could assign a new employee to any branch in the org, including ones they don't manage.
+- **Fix:** when the caller's role is `Manager`, `CreateAsync` now additionally loads the manager's own `EmployeeBranch` assignments and returns `FORBIDDEN` (403) if any requested `branchId` isn't in that set. Owner callers are unaffected (no behavior change). Cross-org branch ids still return `NOT_FOUND` exactly as before (tenant isolation unchanged, that check runs first).
+- Added `Microsoft.EntityFrameworkCore.InMemory` to `PharmacyAttendance.Api.Tests` (previously had no EF test provider and no tests at all) and 4 new tests in `Features/Employees/EmployeeServiceManagerScopeTests.cs` covering: manager assigns within scope (succeeds), manager assigns outside scope (403), manager assigns a mix of in/out-of-scope branches (403), owner assigns to any org branch (succeeds, regression check).
 
 ## 2. Files Created or Modified
 
@@ -91,13 +96,20 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 
 ## 4. Tests Executed and Their Results
 
-Executed on 2026-11-23 from `backend/`:
+Executed on 2026-12-25 from `backend/` (this session, on top of `main` — the dependency-vulnerability fix below is in open PR #3, not yet merged, so these warnings are still pre-existing on `main`):
 
 | Command | Result |
 |---|---|
-| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, warnings only (transitive vulnerable packages: System.Security.Cryptography.Pkcs/Xml, Newtonsoft.Json) |
-| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
-| `flutter analyze/test` | **Not run** (mobile not implemented yet) |
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, 46 warnings (all pre-existing NU1902/NU1903 transitive-package advisories already fixed in unmerged PR #3; unrelated to this session's change) |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped (unchanged). `PharmacyAttendance.Api.Tests`: 4 passed, 0 failed, 0 skipped (new — previously 0 tests existed in this project). |
+| `flutter analyze/test` | **Not run** (no Flutter code touched this session) |
+
+Previous session (2026-11-23) baseline, for reference:
+
+| Command | Result |
+|---|---|
+| `dotnet build PharmacyAttendance.slnx` | PASS — 0 errors, warnings only (transitive vulnerable packages: System.Security.Cryptography.Pkcs/Xml, Newtonsoft.Json) |
+| `dotnet test PharmacyAttendance.slnx` | PASS — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
 
 ## 5. Known Bugs and Unresolved Issues
 
@@ -109,7 +121,7 @@ Executed on 2026-11-23 from `backend/`:
 - **Api.Tests empty:** no integration tests yet.
 - **Vulnerable transitive packages:** warnings for `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `Newtonsoft.Json`; remediate during hardening.
 - **Mobile default template:** `apps/mobile/lib/main.dart` still Flutter counter app; SRS mobile features not started.
-- **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate, no branch edit/deactivate, no manager-branch scope checks beyond basic role check.
+- **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate, no branch edit/deactivate (all implemented in open, unmerged PRs — see §8). ~~no manager-branch scope checks beyond basic role check~~ **`CreateAsync`'s manager-branch-scope check fixed 2026-12-25** (see §1); note that open PR #7 independently adds `UpdateAsync` with the *same* unfixed gap (org-level check only, no manager-scope check) — whoever merges #7 should port this session's fix into it too, or this PR should be rebased onto #7 once #7 merges.
 - **No OpenAPI security scheme polish:** Swagger works but auth header/device header documentation not finalized.
 
 ## 6. Pending Tasks
@@ -150,3 +162,8 @@ Executed on 2026-11-23 from `backend/`:
 - Check `AGENTS.md` for commands/conventions and `development_progress.md` for current state.
 - Current approved deviations/defaults: ASP.NET/Hangfire instead of NestJS/BullMQ; Android-first delivery priority; OI-1..14 defaults accepted unless user changes them.
 - There are uncommitted changes in the workspace; review `git status` before starting new work.
+- **Run `gh api repos/Abdo010101/PharmacyAttendence/pulls?state=open` as an explicit, separate command *before* picking a task, every session, no exceptions.** This file lives on `main`, which has had exactly 1 commit (the initial bootstrap) for the project's entire history — every other piece of work below only exists on unmerged bot branches, so this section is stale the moment any of those merge or any new PR opens, and this instruction itself won't reach a future session unless this PR (or a later one carrying the same note) actually merges. This session made the mistake this note warns against: implemented and pushed a full dependency-vulnerability fix (identical to already-open PR #3) before checking open PRs, had to close the duplicate (PR #22) with an explanatory comment, and re-picked. Don't repeat that — check first.
+- **Open PRs as of 2026-12-25** (none merged yet): #1/#2 (TC-SEC-01 RBAC/tenant tests — two overlapping approaches, need one picked and the other closed), #3 (dependency-vulnerability remediation — zero-risk, should merge first), #5 (login/activate rate limiting), #7 (employee/branch list/get/edit/deactivate — its new `UpdateAsync` has the same manager-branch-scope gap this session just fixed in `CreateAsync`, needs the same fix ported in), #9 (audit log), #11 (X-Device-Id enforcement), #13 (attendance engine core), #15 (Flutter mobile deps), #17 (OpenAPI/Swagger security), #19 (invite regenerate), #21 (`/me` contract alignment). This session added the manager-branch-scope fix on `EmployeeService.CreateAsync` (branch `bot/daily-2026-12-25-manager-branch-scope`), confirmed via the PR list and via grepping #7's actual diff that no open PR already fixes this specific gap.
+- **Genuinely unclaimed small tasks** (not covered by any open PR as of 2026-12-25): weekly schedule (`PUT /employees/{id}/schedule`, FR-EMP-004); replacing the Flutter default template with a real clean-arch app shell (bigger, not "small"). Everything else in §6 below has an open PR.
+- **The real blocker is review/merge bandwidth, not missing work:** 12 PRs have been opened against this repo, 0 merged, across roughly two weeks of daily sessions. Each session's highest-value action going forward may well be reviewing/merging the backlog (starting with #3, zero-risk) rather than opening a 13th.
+- The sandboxed daily-session build environment does not ship the .NET SDK by default; `apt-get install -y dotnet-sdk-10.0` (Ubuntu noble has it in `noble-updates`) works and is fast (~1 min, no Microsoft CDN hosts needed). Confirm this each session until the environment image bakes it in.
