@@ -1,6 +1,6 @@
 # Development Progress — Pharmacy Attendance
 
-Last updated: 2026-11-23 (session end)
+Last updated: 2026-12-25 (session end)
 Source of truth: `docs/SRS.md` (v1.0 draft, 2026-11-22)
 Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/implementation_plan.md`, `docs/technical_decisions.md`
 
@@ -34,6 +34,11 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 - Added JWT RS256 service, Argon2id password hashing, Serilog, Swagger, Hangfire.PostgreSql wiring, health check, exception middleware with SRS-style error shape.
 - Added RBAC policies: `OwnerOnly`, `ManagerOrOwner`, `AttendanceRole`.
 - Created Flutter app scaffold and clean-arch folder structure.
+
+### P1/M1 — Dependency security hardening (completed 2026-12-25)
+- Installed .NET 10 SDK in the build environment (was missing; `dotnet-sdk-10.0` via apt) so build/test could run at all this session.
+- Remediated all NuGet Audit (NU1902/NU1903) vulnerable-transitive-package warnings flagged across `Api`, `Application`, `Infrastructure`, and `Api.Tests` by pinning direct `PackageReference`s above the vulnerable floor: `Microsoft.Bcl.Cryptography` 10.0.2→10.0.16 (GHSA-jhxf-6qff-p2jg), `System.Security.Cryptography.Pkcs` 9.0.0→10.0.16 (GHSA-846f-f764-76mx, GHSA-2fmv-rv2c-59x7), `System.Security.Cryptography.Xml` 9.0.0→10.0.16 (10 GHSA advisories, all High), `System.Text.Json` 11.0.0→11.0.1 (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89). All four were transitive (via Hangfire, EF Core, Swashbuckle, JWT packages), not direct dependencies. `Newtonsoft.Json` (previously flagged in this doc) already resolves clean at 13.0.3; no action needed there.
+- Verified via `dotnet list PharmacyAttendance.slnx package --vulnerable --include-transitive`: 0 vulnerable packages across all 6 projects (previously 4 distinct vulnerable packages / ~20 advisory warnings).
 
 ## 2. Files Created or Modified
 
@@ -91,13 +96,22 @@ Companion files: `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/impleme
 
 ## 4. Tests Executed and Their Results
 
-Executed on 2026-11-23 from `backend/`:
+Executed on 2026-12-25 from `backend/`:
 
 | Command | Result |
 |---|---|
-| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, warnings only (transitive vulnerable packages: System.Security.Cryptography.Pkcs/Xml, Newtonsoft.Json) |
-| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
-| `flutter analyze/test` | **Not run** (mobile not implemented yet) |
+| `dotnet list PharmacyAttendance.slnx package --vulnerable --include-transitive` (before fix) | 4 vulnerable transitive packages flagged (`Microsoft.Bcl.Cryptography`, `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `System.Text.Json`) across Api/Application/Infrastructure/Api.Tests |
+| `dotnet list PharmacyAttendance.slnx package --vulnerable --include-transitive` (after fix) | **PASS** — "has no vulnerable packages" for all 6 projects |
+| `dotnet build PharmacyAttendance.slnx` | **PASS** — 0 errors, 0 warnings |
+| `dotnet test PharmacyAttendance.slnx` | **PASS** — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered (unchanged from baseline). |
+| `flutter analyze/test` | **Not run** (no Flutter code touched this session; mobile not implemented yet) |
+
+Previous session (2026-11-23) baseline, for reference:
+
+| Command | Result |
+|---|---|
+| `dotnet build PharmacyAttendance.slnx` | PASS — 0 errors, warnings only (transitive vulnerable packages: System.Security.Cryptography.Pkcs/Xml, Newtonsoft.Json) |
+| `dotnet test PharmacyAttendance.slnx` | PASS — `PharmacyAttendance.Domain.Tests`: 2 passed, 0 failed, 0 skipped. `PharmacyAttendance.Api.Tests`: no tests discovered. |
 
 ## 5. Known Bugs and Unresolved Issues
 
@@ -107,7 +121,8 @@ Executed on 2026-11-23 from `backend/`:
 - **JWT dev key ephemeral:** if `Jwt:RsaPrivateKeyPem` not configured, RSA key is generated in memory; tokens invalid after restart. Configure persistent key before real environments.
 - **No RBAC/tenant integration tests:** TC-SEC-01 not implemented.
 - **Api.Tests empty:** no integration tests yet.
-- **Vulnerable transitive packages:** warnings for `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `Newtonsoft.Json`; remediate during hardening.
+- ~~**Vulnerable transitive packages:** warnings for `System.Security.Cryptography.Pkcs`, `System.Security.Cryptography.Xml`, `Newtonsoft.Json`; remediate during hardening.~~ **Resolved 2026-12-25** — see §1 "Dependency security hardening". Re-run `dotnet list package --vulnerable --include-transitive` periodically as new advisories land; no CI gate exists yet to catch regressions automatically (consider adding `dotnet list package --vulnerable` to a future CI pipeline).
+- **No .NET SDK preinstalled in the sandboxed build environment used by the automated daily session:** had to `apt-get install dotnet-sdk-10.0` manually this session. If the environment image is rebuilt, confirm the SDK is still present before assuming build/test will run.
 - **Mobile default template:** `apps/mobile/lib/main.dart` still Flutter counter app; SRS mobile features not started.
 - **Invite/employee flows incomplete:** no invite regenerate, no employee list/detail/edit/deactivate, no branch edit/deactivate, no manager-branch scope checks beyond basic role check.
 - **No OpenAPI security scheme polish:** Swagger works but auth header/device header documentation not finalized.
@@ -150,3 +165,5 @@ Executed on 2026-11-23 from `backend/`:
 - Check `AGENTS.md` for commands/conventions and `development_progress.md` for current state.
 - Current approved deviations/defaults: ASP.NET/Hangfire instead of NestJS/BullMQ; Android-first delivery priority; OI-1..14 defaults accepted unless user changes them.
 - There are uncommitted changes in the workspace; review `git status` before starting new work.
+- **Recommended next task (as of 2026-12-25):** TC-SEC-01-style RBAC/tenant integration tests (`dotnet` solution has no live Postgres in the sandbox, so use `WebApplicationFactory` + EF Core InMemory/SQLite provider in a new test host, bypassing Hangfire's Postgres storage registration for the test environment). This item has been pending since P1/M1 and is explicitly infra-free per `AGENTS.md`/the daily-session brief.
+- The sandboxed daily-session build environment does not ship the .NET SDK by default; `apt-get install dotnet-sdk-10.0` (Ubuntu noble has it in `noble-updates`) works and is fast (~1 min). Confirm this each session until the environment image bakes it in.
