@@ -16,6 +16,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser? 
     public DbSet<EmployeeBranch> EmployeeBranches => Set<EmployeeBranch>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<EmployeeScheduleEntry> EmployeeScheduleEntries => Set<EmployeeScheduleEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
