@@ -25,6 +25,14 @@ public sealed class EmployeesController(IEmployeeService employeeService) : Cont
         return result.IsSuccess ? Ok(new { ok = true }) : Error(result.Error);
     }
 
+    [HttpPut("{id:guid}/schedule")]
+    [Authorize(Policy = "OwnerOnly")]
+    public async Task<IActionResult> SetSchedule(Guid id, [FromBody] SetWeeklyScheduleRequest request, CancellationToken ct)
+    {
+        var result = await employeeService.SetScheduleAsync(id, request, ct);
+        return FromResult(result);
+    }
+
     private IActionResult FromResult<T>(Result<T> result, bool created = false)
     {
         if (result.IsSuccess)

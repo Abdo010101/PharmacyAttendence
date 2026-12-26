@@ -153,6 +153,49 @@ namespace PharmacyAttendance.Infrastructure.Persistence.Migrations
                     b.ToTable("employee_branches", (string)null);
                 });
 
+            modelBuilder.Entity("PharmacyAttendance.Domain.Entities.EmployeeScheduleEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDayOff")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<TimeOnly?>("ShiftEnd")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<TimeOnly?>("ShiftStart")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Weekday")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("UserId", "Weekday")
+                        .IsUnique();
+
+                    b.ToTable("employee_schedule_entries", (string)null);
+                });
+
             modelBuilder.Entity("PharmacyAttendance.Domain.Entities.Organization", b =>
                 {
                     b.Property<Guid>("Id")
@@ -410,6 +453,23 @@ namespace PharmacyAttendance.Infrastructure.Persistence.Migrations
 
                     b.HasOne("PharmacyAttendance.Domain.Entities.User", "User")
                         .WithMany("EmployeeBranches")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Branch");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("PharmacyAttendance.Domain.Entities.EmployeeScheduleEntry", b =>
+                {
+                    b.HasOne("PharmacyAttendance.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId");
+
+                    b.HasOne("PharmacyAttendance.Domain.Entities.User", "User")
+                        .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
