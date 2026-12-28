@@ -8,11 +8,13 @@ using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var isTestEnvironment = builder.Environment.IsEnvironment("Testing");
+
 builder.Host.UseSerilog((context, config) =>
     config.ReadFrom.Configuration(context.Configuration).WriteTo.Console());
 
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, enableHangfire: !isTestEnvironment, registerDbContext: !isTestEnvironment);
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer();
@@ -53,7 +55,10 @@ app.UseAuthorization();
 
 app.MapHealthChecks("/health");
 app.MapControllers();
-app.MapHangfireDashboard("/hangfire");
+if (!isTestEnvironment)
+{
+    app.MapHangfireDashboard("/hangfire");
+}
 
 app.Run();
 

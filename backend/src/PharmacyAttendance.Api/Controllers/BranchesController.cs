@@ -27,10 +27,41 @@ public sealed class BranchesController(IBranchService branchService) : Controlle
         return FromResult(result);
     }
 
+    [HttpGet("{id:guid}")]
+    [Authorize(Policy = "OwnerOnly")]
+    public async Task<IActionResult> GetById(Guid id, CancellationToken ct)
+    {
+        var result = await branchService.GetByIdAsync(id, ct);
+        return FromResult(result);
+    }
+
+    [HttpPatch("{id:guid}")]
+    [Authorize(Policy = "OwnerOnly")]
+    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateBranchRequest request, CancellationToken ct)
+    {
+        var result = await branchService.UpdateAsync(id, request, ct);
+        return FromResult(result);
+    }
+
+    [HttpPost("{id:guid}/deactivate")]
+    [Authorize(Policy = "OwnerOnly")]
+    public async Task<IActionResult> Deactivate(Guid id, CancellationToken ct)
+    {
+        var result = await branchService.DeactivateAsync(id, ct);
+        return FromResult(result);
+    }
+
     private IActionResult FromResult<T>(Result<T> result, bool created = false)
     {
         if (result.IsSuccess)
             return created ? StatusCode(StatusCodes.Status201Created, result.Value) : Ok(result.Value);
+        return StatusCode(MapStatus(result.Error.Code), new { error = new { code = result.Error.Code, message = result.Error.Message, details = result.Error.Details ?? new { } } });
+    }
+
+    private IActionResult FromResult(Result result)
+    {
+        if (result.IsSuccess)
+            return NoContent();
         return StatusCode(MapStatus(result.Error.Code), new { error = new { code = result.Error.Code, message = result.Error.Message, details = result.Error.Details ?? new { } } });
     }
 
