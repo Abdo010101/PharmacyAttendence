@@ -53,5 +53,19 @@ public sealed class BranchService(AppDbContext db, ICurrentUser currentUser, IDa
         return Result.Success<IReadOnlyList<BranchDto>>(items);
     }
 
+    public async Task<Result<BranchDto>> GetByIdAsync(Guid id, CancellationToken ct)
+    {
+        if (currentUser.OrganizationId is null)
+            return Result.Failure<BranchDto>(new Error("FORBIDDEN", "مش مسموحلك تعمل ده."));
+
+        // Tenant filter (DI-3/NFR-SEC-003) scopes this query to currentUser.OrganizationId,
+        // so a branch belonging to another organization resolves as not found, not forbidden (TC-SEC-01).
+        var branch = await db.Branches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (branch is null)
+            return Result.Failure<BranchDto>(new Error("NOT_FOUND", "مش لاقيين البيانات دي."));
+
+        return Result.Success(ToDto(branch));
+    }
+
     private static BranchDto ToDto(Branch b) => new(b.Id, b.Name, b.Address, b.Lat, b.Lng, b.RadiusM, b.Status.ToString());
 }
