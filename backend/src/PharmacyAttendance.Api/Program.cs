@@ -12,7 +12,13 @@ builder.Host.UseSerilog((context, config) =>
     config.ReadFrom.Configuration(context.Configuration).WriteTo.Console());
 
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration);
+
+// "Testing" is used by integration tests (WebApplicationFactory) which supply their own
+// AppDbContext (SQLite in-memory) and have no live PostgreSQL/Hangfire to connect to.
+if (builder.Environment.IsEnvironment("Testing"))
+    builder.Services.AddInfrastructureForTesting();
+else
+    builder.Services.AddInfrastructure(builder.Configuration);
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer();
@@ -53,7 +59,9 @@ app.UseAuthorization();
 
 app.MapHealthChecks("/health");
 app.MapControllers();
-app.MapHangfireDashboard("/hangfire");
+
+if (!app.Environment.IsEnvironment("Testing"))
+    app.MapHangfireDashboard("/hangfire");
 
 app.Run();
 
